@@ -540,7 +540,7 @@ def tiles_preview(tiles, bpp, pal, row=0, banks=None):
     per = 16
     if row:
         tpr = row // 8          # rowsize 是每行像素数
-        if 4 <= tpr <= 64:
+        if 1 <= tpr <= 64:
             per = tpr
     rows = (nt + per - 1) // per
     if rows > 1024:
@@ -693,8 +693,14 @@ def panim_load(rom, pid):
 
 # 反编译里用 StartPaletteAnimation 挂在对应对象上的调色板动画（可多个 = 不同变体）
 # 084 LocomoIfBody: PANIM_245=炎 / PANIM_247=氷（locomo_if.c）
-OBJECT_PANIM = {84: [245, 247], 97: [97], 171: [171], 172: [172],
+OBJECT_PANIM = {84: [245, 247], 171: [171], 172: [172],
                 176: [176], 177: [177], 178: [178]}
+# 在 Init 里就 StartPaletteAnimation 的对象（初始调色板在游戏里从不显示，按动画分别挂 PANIM）：
+# 097 CopyX97（copy_x_glow.c）：整个策划只在 Copy X 战出场/反射激光时出现，精灵只占 4 个 32x32 象限
+#   anim0 水平 / anim1 斜向 反射激光蓄力: PANIM_97  @0x300 (OBJ bank 8)，f00..f15 每帧 3 tick = 48 tick（= 动画时长 48）
+#   anim2 装甲变身: PANIM_101 @0x280 (Copy X 本体 bank 4) + PANIM_96 @0x300 (光球 bank 8)，
+#         脚本从 f01 起，45 tick 的精灵动画正好走完 f01..f15（就是游戏里 15 帧的光球）
+OBJECT_PANIM_TIMELINE = {97: {0: 97, 1: 97, 2: 96}}
 # 按动画切 palID 的对象（armor_icons.c / weapon_icon.c / hp.c / cursor_square.c）：014 芯片图标
 #   默认 bank 4（= dst）：武器/HP/光标/元素身体芯片 7,8,9
 #   bank 5：护甲芯片 = armor_icons.c 里的 sHeadChipMotions(27,30,28,29)、
@@ -738,6 +744,38 @@ def panim_states(rom, pids, base_pal, include_base=True):
 def object_panim_states(rom, idx, base_pal):
     """返回该对象可能的调色板状态列表（含初始状态）。没动画就返回 None。"""
     return panim_states(rom, OBJECT_PANIM.get(idx), base_pal)
+
+
+def _anim_ticks(frames):
+    """一条精灵动画的 tick 数（首帧时长 = frame + 1，其余 = frame，同 Anim_Play/Anim_Update）。"""
+    n = 0
+    for i, (_mi, dur) in enumerate(frames):
+        n += dur + 1 if i == 0 else dur
+    return n
+
+
+def object_anim_panim_palettes(rom, pid, base_pal, frames):
+    """一条动画播放期间实际出现的调色板状态（按游戏播放顺序，去重）。"""
+    if pid is None or not base_pal or not frames:
+        return []
+    pi = panim_load(rom, pid)
+    if not pi or not pi['colors']:
+        return []
+    seq = pi['script'] or [(f, 1) for f in range(len(pi['colors']))]
+    tl = _panim_states_timeline(seq, _anim_ticks(frames))
+    out = []
+    seen = set()
+    for state in tl:
+        if state in seen:
+            continue
+        seen.add(state)
+        p = list(base_pal)
+        for k, c in enumerate(pi['colors'][state]):
+            i = pi['start'] + k
+            if 0 <= i < len(p):
+                p[i] = _u16_rgba(c)
+        out.append(p)
+    return out
 
 
 def bg_panim_states(rom, entries, base_pal, dst):
@@ -885,9 +923,21 @@ def export_color_table(rom, table_addr, out_dir, default_pal, labels=None, log=p
     return made
 
 
-def compose_msgbox(rom, idx, default_pal, w8=18, table=None):
-    """按 src/bg0/msg_window.c 的绘制逻辑拼出对话框（8 行 x (w8+2) 列）：
-    上下边 = 图块 5/6 横向铺满，左右边 = 1/2/7/7/7/7/3/4，右列 XFLIP 镜像。"""
+# 对话窗口（src/bg0/msg_window.c）：窗口图块载到 tile 704，头像载到 tile 608，
+# 完全打开时 w8 = 28（SIN(64)=256：普通 (256*7)>>6=28，头像 (Q8_MUL(256,176)+55)>>3=28，inline sin>>3=28）→ 30 列 = 240px
+MSGBOX_TILEID = 704
+MUGSHOT_TILEID = 608
+MSG_FULL_W8 = 28
+
+
+def compose_msgbox(rom, idx, default_pal, w8=MSG_FULL_W8, table=None, mugshot=None,
+                   mugshot_right=False, inline=False):
+    """按 src/bg0/msg_window.c 拼对话框（完全打开的状态，30 列 = 240px）：
+      - 默认：8 行 x (w8+2) 列普通窗口（MsgWin_DrawMugshotWindow 的 NO_MUGSHOT 分支）
+      - mugshot=DIALOG_TABLE 索引：头像框版，内嵌 6x6 头像图块；mugshot_right 镜像到右侧；
+        mugshot=-1 只画框不嵌头像
+      - inline=True：底部的 4 行 inline 窗口（MsgWin_DrawInlineWindow）
+    窗口图块（MsgBox 20 格）用本图调色板（bank 0），头像图块用头像自己的调色板（bank 1）。"""
     table = table or DIALOG_TABLE
     p = table + idx * 20
     g = rom._gfx_entry(p)
@@ -895,55 +945,131 @@ def compose_msgbox(rom, idx, default_pal, w8=18, table=None):
         return None
     tiles = g['tiles']
     pal = palette_of_entry(rom, table, idx) or default_pal
-    W, H = (w8 + 2) * 8, 8 * 8
-    img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    W = (w8 + 2) * 8
+    rows = 4 if inline else 8
+    img = Image.new('RGBA', (W, rows * 8), (0, 0, 0, 0))
     px = img.load()
 
-    def blit(tile, cx, cy, xflip=False):
-        o = tile * 32
-        if o + 32 > len(tiles):
-            return
-        for yy in range(8):
-            for xx in range(8):
-                b = tiles[o + yy * 4 + xx // 2]
-                v = (b & 0xF) if xx % 2 == 0 else (b >> 4)
-                if not v:
-                    continue
-                dx = cx * 8 + (7 - xx if xflip else xx)
-                dy = cy * 8 + yy
-                if 0 <= dx < W and 0 <= dy < H:
-                    px[dx, dy] = pal[v]
+    def put(t, cx, cy, xflip=False):
+        _blit_tile8(px, cx * 8, cy * 8, tiles, t, pal, hf=xflip)
 
-    left = (1, 2, 7, 7, 7, 7, 3, 4)
-    for row in range(8):
+    last = W // 8 - 1
+    if inline:
         for cx in range(W // 8):
-            if row == 0:
-                blit(5, cx, row)
-            elif row == 7:
-                blit(6, cx, row)
-        blit(left[row], 0, row)
-        blit(left[row], W // 8 - 1, row, xflip=True)
+            if cx == 0:
+                for r, t in enumerate((1, 2, 3, 4)):
+                    put(t, cx, r)
+            elif cx == last:
+                for r, t in enumerate((1, 2, 3, 4)):
+                    put(t, cx, r, xflip=True)
+            else:
+                put(5, cx, 0)
+                put(6, cx, 3)
+        return img
+
+    for cx in range(W // 8):
+        put(5, cx, 0)
+        put(6, cx, 7)
+    for r, t in enumerate((1, 2, 7, 7, 7, 7, 3, 4)):
+        put(t, 0, r)
+        put(t, last, r, xflip=True)
+    if mugshot is None:
+        return img
+
+    if mugshot == -1:
+        mt = b''
+        mpal = default_pal
+    else:
+        gm = rom._gfx_entry(table + mugshot * 20)
+        mpal = palette_of_entry(rom, table, mugshot) or default_pal
+        mt = gm['tiles'] if gm is not None else b''
+
+    def putm(ti, cx, cy, xflip=False):
+        if ti < 0 or (ti + 1) * 32 > len(mt):
+            return
+        _blit_tile8(px, cx * 8, cy * 8, mt, ti, mpal, hf=xflip)
+
+    if not mugshot_right:
+        # 头像框在左（列 0..7）：外框 8,9,12x4,10,11；内框 13,14,17x4,15,16；上/下 18/19
+        for r, t in enumerate((8, 9, 12, 12, 12, 12, 10, 11)):
+            put(t, 0, r)
+        for r, t in enumerate((13, 14, 17, 17, 17, 17, 15, 16)):
+            put(t, 7, r)
+        for cx in range(1, 7):
+            put(18, cx, 0)
+            put(19, cx, 7)
+        for r in range(6):
+            for c in range(6):
+                putm(r * 6 + c, 1 + c, 1 + r)
+    else:
+        # 头像框在右（列 x0..last）：xflip 镜像，头像图块也 xflip + 列反序
+        x0 = last - 7
+        for r, t in enumerate((13, 14, 17, 17, 17, 17, 15, 16)):
+            put(t, x0, r, xflip=True)
+        for r, t in enumerate((8, 9, 12, 12, 12, 12, 10, 11)):
+            put(t, last, r, xflip=True)
+        for cx in range(x0 + 1, x0 + 7):
+            put(18, cx, 0, xflip=True)
+            put(19, cx, 7, xflip=True)
+        for r in range(6):
+            for c in range(6):
+                putm(r * 6 + (5 - c), x0 + 1 + c, 1 + r, xflip=True)
     return img
 
 
 def export_msgboxes(rom, out_dir, default_pal, labels=None, log=print):
-    """把 DIALOG_TABLE 里的 MsgBox（20 图块 = 10x2 的 9-slice）拼成完整窗口"""
+    """对话框：20 图块的 MsgBox（000 / 058~065）拼成 240x64 窗口，再导出左/右头像框版、
+    底部 inline 窗口；36 图块的头像（002~057）各自拼进窗口（左/右）。
+    另导出 JIS 字体的 ▼ 箭头（gAsciiCaret = "^"，sFontJIS 第 62 格）。"""
     labels = labels or {}
     os.makedirs(out_dir, exist_ok=True)
-    made = 0
+    boxes = []
+    mugs = []
     for k in range(400):
         p = DIALOG_TABLE + k * 20
         if p + 20 > rom.n:
             break
         g = rom._gfx_entry(p)
-        if g is None or g['bpp'] != 4 or len(g['tiles']) != 20 * 32:
+        if g is None or g['bpp'] != 4:
             continue
-        img = compose_msgbox(rom, k, default_pal)
-        if img is None:
-            continue
-        name = labels.get('%03d' % k, 'MsgBox')
-        img.save(os.path.join(out_dir, '%03d_%s.png' % (k, safe_name(name))))
-        made += 1
+        n = len(g['tiles']) // 32
+        if n == 20:
+            boxes.append(k)
+        elif n == 36:
+            mugs.append(k)
+    made = 0
+    for k in boxes:
+        name = safe_name(labels.get('%03d' % k, 'MsgBox%d' % k))
+        for suffix, kw in (('', {}),
+                           ('_mugshot_left', {'mugshot': -1}),
+                           ('_mugshot_right', {'mugshot': -1, 'mugshot_right': True}),
+                           ('_inline', {'inline': True})):
+            img = compose_msgbox(rom, k, default_pal, **kw)
+            if img is None:
+                continue
+            img.save(os.path.join(out_dir, '%03d_%s%s.png' % (k, name, suffix)))
+            made += 1
+    for k in mugs:
+        name = safe_name(labels.get('%03d' % k, 'Mugshot%d' % k))
+        for suffix, right in (('_window', False), ('_window_right', True)):
+            img = compose_msgbox(rom, 0, default_pal, mugshot=k, mugshot_right=right)
+            if img is None:
+                continue
+            img.save(os.path.join(out_dir, '%03d_%s%s.png' % (k, name, suffix)))
+            made += 1
+    # ▼ 箭头：TextPrinter_PrintJIS(gAsciiCaret, ...) 用 JIS 字体 tile 960+0x5E-0x20 = 1022，字模是 sFontJIS[62]
+    fpal = _font_pal(rom, FONT_PAL)
+    img = Image.new('RGBA', (8, 8), (0, 0, 0, 0))
+    px = img.load()
+    o = FONT_JIS + 62 * 32
+    for yy in range(8):
+        for xx in range(8):
+            b = rom.data[o + yy * 4 + xx // 2]
+            v = (b & 0xF) if xx % 2 == 0 else (b >> 4)
+            if v and v < len(fpal):
+                px[xx, yy] = fpal[v]
+    img.save(os.path.join(out_dir, 'caret_down.png'))
+    made += 1
     log('  msgbox: %d' % made)
     return made
 
@@ -1100,6 +1226,130 @@ BG_GFX_COMBINE = {129: (128, None), 130: (130, None), 131: (130, [131]),
                   132: (130, [131]), 133: (130, [131])}
 
 
+# telop.c 的 MISSION START / FAILED / COMPLETED（gBgGraphics 第 11/12/13 项）：
+#   tilemap = sMissionTilemaps[3][128]（ROM 0x36DCC0，32x4，画在 BG0 第 8~11 行，屏幕 y=64..96）
+#   Telop_UpdateMission / Telop_DrawMission 的阶段（每 tick 都 StepPaletteAnimation）：
+#     0 滑入 38 tick：每扫描线按 sTelopLineDelays 从左右交替滑入（偶数 delay 从右、奇数从左，24px/帧）
+#     1 停住 39 tick：静态；StartPaletteAnimation(PANIM_205/206, 32) 从这里开始步进
+#     2 倾斜 25 tick：每扫描线 hofs = i/3 - 4
+#     3 倾斜滑出 33 tick：x = min(work*12, 255)，奇数行 +x、偶数行 -x，再加 i/3 - 4，之后消失
+#   滑入/滑出是 HBlank 逐行改 BG0HOFS（raster DMA），不是换图块；BG0 是 512x512，±255 正好出屏。
+MISSION_TILEMAP = 0x36DCC0
+MISSION_PANIM = {11: 205, 12: 206, 13: 205}
+TELOP_LINE_DELAYS = (22, 5, 25, 8, 17, 0, 15, 4, 13, 2, 11, 24, 3, 18, 7, 20, 1, 12, 9, 16, 6, 21, 14, 23, 10, 19)
+
+
+def _mission_band(rom, k, pal):
+    """sMissionTilemaps[k-11] 画成 256x32 的横幅（32 格宽 x 4 格高，不裁边）。"""
+    d0 = MISSION_TILEMAP + (k - 11) * 256
+    g = rom._gfx_entry(BG_TABLE + k * 20)
+    if g is None:
+        return None
+    tiles = g['tiles']
+    tbase = g.get('tile', 0)
+    img = Image.new('RGBA', (32 * 8, 4 * 8), (0, 0, 0, 0))
+    px = img.load()
+    for ty in range(4):
+        for tx in range(32):
+            ent = rom.u16(d0 + (ty * 32 + tx) * 2)
+            lt = (ent & 0x3FF) - tbase
+            if lt < 0:
+                continue
+            o = lt * 32
+            if o + 32 > len(tiles):
+                continue
+            hf = (ent >> 10) & 1
+            vf = (ent >> 11) & 1
+            for yy in range(8):
+                for xx in range(8):
+                    b = tiles[o + yy * 4 + xx // 2]
+                    v = (b & 0xF) if xx % 2 == 0 else (b >> 4)
+                    if v == 0 or v >= len(pal):
+                        continue
+                    px[tx * 8 + (7 - xx if hf else xx), ty * 8 + (7 - yy if vf else yy)] = pal[v]
+    return img
+
+
+def _mission_hofs(mode, work):
+    """该 tick 的 26 条扫描线（文字 26px 高）BG0HOFS；静态阶段返回 None。"""
+    if mode == 0:
+        out = []
+        for i in range(26):
+            dd = TELOP_LINE_DELAYS[i]
+            if work < dd:
+                x = 0xFF
+            else:
+                x = 0xFF - (work - dd) * 24
+                if x < 0:
+                    x = 0
+                if not (dd & 1):
+                    x = -x
+            out.append(x)
+        return out
+    if mode == 2:
+        return [i // 3 - 4 for i in range(26)]
+    if mode == 3:
+        x = min(work * 12, 0xFF)
+        return [(x if i & 1 else -x) + i // 3 - 4 for i in range(26)]
+    return None
+
+
+def _mission_shift(band, hofs, out_w=240):
+    W, H = band.size
+    out = Image.new('RGBA', (out_w, H), (0, 0, 0, 0))
+    sp = band.load()
+    dp = out.load()
+    for y in range(H):
+        h = hofs[y] if (hofs is not None and y < len(hofs)) else 0
+        for x in range(out_w):
+            mx = x + h
+            if 0 <= mx < W:
+                dp[x, y] = sp[mx, y]
+    return out
+
+
+def _mission_frames(rom, k):
+    """MISSION 字幕的完整动画帧（240x32，按播放顺序，去掉连续重复帧）。"""
+    base_pal = palette_of_entry(rom, BG_TABLE, k)
+    pi = panim_load(rom, MISSION_PANIM.get(k))
+    if not base_pal or not pi:
+        return []
+    seq = pi['script'] or [(f, 1) for f in range(len(pi['colors']))]
+    tl = _panim_states_timeline(seq, 39 + 25 + 33)
+
+    def pal_at(fi):
+        p = list(base_pal)
+        for j, c in enumerate(pi['colors'][fi]):
+            i = pi['start'] + j
+            if 0 <= i < len(p):
+                p[i] = _u16_rgba(c)
+        return p
+
+    base_band = _mission_band(rom, k, base_pal)
+    if base_band is None:
+        return []
+    frames = []
+    last = None
+
+    def push(im):
+        nonlocal last
+        sig = im.tobytes()
+        if sig == last:
+            return
+        last = sig
+        frames.append(im)
+
+    for w in range(1, 39):                      # mode 0 滑入
+        push(_mission_shift(base_band, _mission_hofs(0, w)))
+    for t in range(39):                          # mode 1 停住 + 调色板动画
+        push(_mission_shift(_mission_band(rom, k, pal_at(tl[t])), None))
+    for t in range(25):                          # mode 2 倾斜
+        push(_mission_shift(_mission_band(rom, k, pal_at(tl[39 + t])), _mission_hofs(2, 0)))
+    for w in range(33):                          # mode 3 滑出
+        push(_mission_shift(_mission_band(rom, k, pal_at(tl[64 + w])), _mission_hofs(3, w)))
+    return frames
+
+
 def export_bg_maps(rom, out_dir, log=print, limit=400):
     os.makedirs(out_dir, exist_ok=True)
     made = 0
@@ -1128,6 +1378,16 @@ def export_bg_maps(rom, out_dir, log=print, limit=400):
                     continue
                 img.save(os.path.join(out_dir, '%03d_%s_pal%02d.png' % (k, safe_name(name), i)))
                 made += 1
+            if k in MISSION_PANIM:
+                # 011/012/013 的滑入 / 倾斜 / 滑出动画（HBlank 逐行改 BG0HOFS）
+                frames = _mission_frames(rom, k)
+                if frames:
+                    adir = os.path.join(out_dir, '%03d_%s_anim' % (k, safe_name(name)))
+                    if os.path.isdir(adir):
+                        shutil.rmtree(adir, ignore_errors=True)
+                    os.makedirs(adir, exist_ok=True)
+                    for n, fr in enumerate(frames):
+                        fr.save(os.path.join(adir, 'frame_%02d.png' % n))
             covered.add(k)
             continue
         img = compose_bg_map(rom, k, BG_TABLE, gfx_index=gx, extra_gfx=extra)
@@ -1142,11 +1402,223 @@ def export_bg_maps(rom, out_dir, log=print, limit=400):
 
 # 只有图块集、没有（或拼不出）tilemap 的 UI 图形（gBgGraphics 里单独使用的那几张）
 BG_PART_NAMES = {
-    10: 'HP_Gauge', 14: 'Unk14', 15: 'StageClear', 16: 'GameOver', 17: 'Unk17',
+    10: 'HP_Gauge', 14: 'Warning', 15: 'StageClear', 16: 'GameOver', 17: 'Unk17',
     33: 'ElfCatNurse', 34: 'ElfCatAnimal', 35: 'ElfCatHacker',
     36: 'DiskBlue', 37: 'DiskRed', 39: 'ElfCatNone',
     40: 'ElfTabNurse', 41: 'ElfTabAnimal', 42: 'ElfTabHacker', 43: 'CodeName',
 }
+# 033~043 这几张图原始美术是窄条（与反编译 graphics/bg/*.png 宽度一致），
+# 按 ROM 的 rowsize 排会错位；010~017 则相反，用 rowsize（VRAM 布局）才是对的。
+BG_PART_COLS = {
+    33: 9, 34: 9, 35: 9, 36: 4, 37: 4, 39: 9,
+    40: 8, 41: 8, 42: 8, 43: 8,
+}
+
+
+def _opaque0(pal):
+    """调色板 0 号色在这几张 HUD/文字图里是实色（黑/红），不能当透明。"""
+    out = [tuple(c) for c in pal]
+    if out:
+        out[0] = (out[0][0], out[0][1], out[0][2], 255)
+    return out
+
+
+def _gameover_text(rom, g):
+    """telop.c 的 GAME OVER 动画：sGameOverTilesMode0[0..9] 逐字打出，
+    再 sGameOverTilesMode1[0..4] 抹掉。返回 15 帧 (256×16，第 9/10 行)。
+    数组在 ROM 0x36E5B2，每个条目 = x, w, w 个上行图块, w 个下行图块。"""
+    base = 0x36E5B2
+    tiles = g['tiles']
+    pal = g.get('pal')
+    if not pal or base + 520 >= rom.n or len(tiles) < 118 * 32:
+        return []
+    mode0 = (0, 6, 16, 28, 44, 62, 84, 108, 136, 164)
+    mode1 = (136, 108, 192, 220, 252)
+    rows = [[0] * 32, [0] * 32]
+
+    def apply(ofs):
+        o = base + ofs
+        x = rom.data[o]
+        w = rom.data[o + 1]
+        if not (1 <= w <= 32):
+            return
+        for i in range(w):
+            if 0 <= x + i < 32:
+                rows[0][x + i] = rom.data[o + 2 + i]
+                rows[1][x + i] = rom.data[o + 2 + w + i]
+
+    frames = []
+    for ofs in list(mode0) + list(mode1):
+        apply(ofs)
+        img = Image.new('RGBA', (256, 16), (0, 0, 0, 0))
+        px = img.load()
+        for r in range(2):
+            for x in range(32):
+                t = rows[r][x]
+                o2 = t * 32
+                if o2 + 32 > len(tiles):
+                    continue
+                for yy in range(8):
+                    for xx in range(8):
+                        b = tiles[o2 + yy * 4 + xx // 2]
+                        v = (b & 0xF) if xx % 2 == 0 else (b >> 4)
+                        if v:
+                            px[x * 8 + xx, r * 8 + yy] = pal[v]
+        frames.append(img)
+    return frames
+
+
+def _cut_pieces(img, min_px=8):
+    """按连通区域把图集切成一块块（用于 010/014/015 这类没有规则网格的图）。
+    返回 [(bbox, crop_img), ...]，按 y、x 排序。"""
+    w, h = img.size
+    px = img.load()
+
+    def empty(c):
+        return c[3] == 0 or (c[0], c[1], c[2]) == (0, 0, 0)
+
+    seen = [[False] * w for _ in range(h)]
+    comps = []
+    for y in range(h):
+        for x in range(w):
+            if seen[y][x] or empty(px[x, y]):
+                continue
+            stack = [(x, y)]
+            seen[y][x] = True
+            x0 = x1 = x
+            y0 = y1 = y
+            n = 0
+            while stack:
+                cx, cy = stack.pop()
+                n += 1
+                if cx < x0: x0 = cx
+                if cx > x1: x1 = cx
+                if cy < y0: y0 = cy
+                if cy > y1: y1 = cy
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        nx, ny = cx + dx, cy + dy
+                        if 0 <= nx < w and 0 <= ny < h and not seen[ny][nx] and not empty(px[nx, ny]):
+                            seen[ny][nx] = True
+                            stack.append((nx, ny))
+            if n >= min_px:
+                comps.append((x0, y0, x1 + 1, y1 + 1))
+    comps.sort(key=lambda b: (b[1], b[0]))
+    out = []
+    for (x0, y0, x1, y1) in comps:
+        bx0 = max(0, x0 - 1); by0 = max(0, y0 - 1)
+        bx1 = min(w, x1 + 1); by1 = min(h, y1 + 1)
+        out.append(((x0, y0, x1, y1), img.crop((bx0, by0, bx1, by1))))
+    return out
+
+
+# telop.c 的 WARNING 标题（BG_MISSION_START + TELOP_WARNING = gBgGraphics 第 14 项）：
+#   sWarningFrames[13]（ROM 0x36DFC0..，每项 = x, w + 6 行 x w 个图块），画在 BG0 第 7~12 行；
+#     0~5 文字从左往右出现，6 完整，7~12 从左边消失
+#   sWarningBars[26][13]（ROM 0x36E460），画在 BG0 第 13/14 行：中心向两侧展开；
+#     左半 13 格用 hflip（第 14 行再 vflip），右半用 bars[12-i] 镜像
+#   图头号 = 0x1200 | 值（tile 512 + 值，调色板 bank 1），正好是第 14 项的 tileId=512 / dst=1；
+#   文字与横带都在 BG0 列 2..27，合起来 26 格宽 = 208px、8 格高 = 64px
+WARNING_FRAMES = (0x36DFC0, 0x36DFE0, 0x36E012, 0x36E05C, 0x36E0BE, 0x36E12C,
+                  0x36E1B2, 0x36E250, 0x36E2D6, 0x36E344, 0x36E3A0, 0x36E3DE, 0x36E410)
+WARNING_BARS = 0x36E460
+
+
+def _blit_tile8(px, dx, dy, tiles, t, pal, hf=False, vf=False):
+    """把 4bpp 图块 t 画到 px 的 (dx,dy) 8x8 位置（可翻转），0 号色透明。"""
+    o = t * 32
+    if t < 0 or o + 32 > len(tiles):
+        return
+    for yy in range(8):
+        for xx in range(8):
+            b = tiles[o + yy * 4 + xx // 2]
+            v = (b & 0xF) if xx % 2 == 0 else (b >> 4)
+            if v and v < len(pal):
+                px[dx + (7 - xx if hf else xx), dy + (7 - yy if vf else yy)] = pal[v]
+
+
+def _warning_frames(rom, g):
+    """WARNING 标题：返回 (完整横幅 208x64, 65 帧动画列表)，帧为游戏播放顺序。
+    BG0 缓冲每帧转完就被清成 backdrop（gfx.c 的 EnableBG0 / doGraphicTransferTasks），
+    telop 每帧只画它写的那几格，所以「没写」= 消失。Telop_UpdateWarning 的 5 个阶段：
+      文字 0~6（各 4 帧，无横带）→ 文字 6 + 横带 0~25 → 停 64 帧 →
+      文字 7~12 + 横带 25（各 4 帧）→ 只画横带 25~0（文字立刻消失）
+    去重后 7 + 26 + 6 + 26 = 65 帧。"""
+    tiles = g['tiles']
+    pal = g.get('pal')
+    if not pal or len(tiles) < 26 * 32 or WARNING_BARS + 26 * 13 > rom.n:
+        return None, []
+    pal = _opaque0(pal)
+    W, H = 26 * 8, 8 * 8
+
+    def text_layer(addr):
+        x, w = rom.data[addr], rom.data[addr + 1]
+        im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        px = im.load()
+        for i in range(6):
+            for j in range(w):
+                _blit_tile8(px, (x - 2 + j) * 8, i * 8, tiles, rom.data[addr + 2 + i * w + j], pal)
+        return im
+
+    def bar_layer(k):
+        im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        px = im.load()
+        o = WARNING_BARS + k * 13
+        for i in range(13):
+            t = rom.data[o + i]
+            _blit_tile8(px, i * 8, 6 * 8, tiles, t, pal, hf=True)
+            _blit_tile8(px, i * 8, 7 * 8, tiles, t, pal, hf=True, vf=True)
+            t = rom.data[o + 12 - i]
+            _blit_tile8(px, (13 + i) * 8, 6 * 8, tiles, t, pal)
+            _blit_tile8(px, (13 + i) * 8, 7 * 8, tiles, t, pal, vf=True)
+        return im
+
+    txt = [text_layer(a) for a in WARNING_FRAMES]
+    bars = [bar_layer(k) for k in range(26)]
+    full = txt[6].copy()
+    full.alpha_composite(bars[25])
+    frames = list(txt[0:7])
+    for k in range(26):
+        im = txt[6].copy()
+        im.alpha_composite(bars[k])
+        frames.append(im)
+    for n in range(7, 13):
+        im = txt[n].copy()
+        im.alpha_composite(bars[25])
+        frames.append(im)
+    # mode 4：文字不重画（并且 BG0 每帧被清），只剩横带 25 -> 0
+    for k in range(25, -1, -1):
+        frames.append(bars[k])
+    return full, frames
+
+
+def _tile_strip(tiles, idx, w, h, pal):
+    """把图块号列表按 w 列排成 w*8 x h*8 的图。"""
+    im = Image.new('RGBA', (w * 8, h * 8), (0, 0, 0, 0))
+    px = im.load()
+    for k, t in enumerate(idx):
+        _blit_tile8(px, (k % w) * 8, (k // w) * 8, tiles, t, pal)
+    return im
+
+
+def _stage_clear_text(g):
+    """BG_STAGE_CLEAR(15)：反编译里没有任何代码/脚本引用这张图（gBgMapOffsets[15] 也是 dummy），
+    但 82 个图块按内容能拆成三种写法：
+      A 图块 1..15  + 31..45 = 120x16 斜体 STAGE CLEAR（蓝描边 #003973）
+      B 图块 16..30 + 46..60 = 120x16 同字形（紫描边 #52007B，与 A 交替闪）
+      C 图块 61..81 = 168x8 单行小号 STAGE CLEAR
+    返回 [(名字, Image), ...]"""
+    tiles = g['tiles']
+    pal = g.get('pal')
+    if not pal or len(tiles) < 82 * 32:
+        return []
+    pal = _opaque0(pal)
+    out = [
+        ('StageClear_A_blue_120x16', _tile_strip(tiles, list(range(1, 16)) + list(range(31, 46)), 15, 2, pal)),
+        ('StageClear_B_purple_120x16', _tile_strip(tiles, list(range(16, 31)) + list(range(46, 61)), 15, 2, pal)),
+        ('StageClear_C_small_168x8', _tile_strip(tiles, list(range(61, 82)), 21, 1, pal)),
+    ]
+    return out
 
 
 def export_bg_parts(rom, out_dir, covered, default_pal, log=print):
@@ -1173,12 +1645,57 @@ def export_bg_parts(rom, out_dir, covered, default_pal, log=print):
                 if base + i < 256:
                     full[base + i] = c
             pal = full
-        img = tiles_preview(g['tiles'], g['bpp'], pal or default_pal, g.get('row', 0))
+        g['pal'] = pal
+        img = None
+        if k == 10:
+            # HUD：0 号色是包色（黑），必须当不透明渲染
+            img = tiles_preview(g['tiles'], g['bpp'], _opaque0(pal or default_pal), g.get('row', 0))
+        elif k == 14:
+            full, frames = _warning_frames(rom, g)
+            if full is not None:
+                img = full
+                adir = os.path.join(out_dir, '014_Warning_anim')
+                if os.path.isdir(adir):
+                    shutil.rmtree(adir, ignore_errors=True)
+                os.makedirs(adir, exist_ok=True)
+                for n, fr in enumerate(frames):
+                    fr.save(os.path.join(adir, 'frame_%02d.png' % n))
+        elif k == 15:
+            variants = _stage_clear_text(g)
+            if variants:
+                img = variants[0][1]
+                # 另外两种写法：紫描边版（与蓝版同字形，可交替闪）和 168x8 小号版
+                variants[1][1].save(os.path.join(out_dir, '015_StageClear_purple.png'))
+                variants[2][1].save(os.path.join(out_dir, '015_StageClear_small.png'))
+        elif k == 16:
+            frames = _gameover_text(rom, g)
+            if frames:
+                img = frames[9] if len(frames) > 9 else frames[-1]
+                bb = img.getchannel('A').getbbox()
+                if bb:
+                    img = img.crop(bb)
+                adir = os.path.join(out_dir, '016_GameOver_anim')
+                if os.path.isdir(adir):
+                    shutil.rmtree(adir, ignore_errors=True)
+                os.makedirs(adir, exist_ok=True)
+                for n, fr in enumerate(frames):
+                    fr.save(os.path.join(adir, 'frame_%02d.png' % n))
+        if img is None:
+            img = tiles_preview(g['tiles'], g['bpp'], pal or default_pal,
+                                BG_PART_COLS.get(k, 0) * 8 if k in BG_PART_COLS else g.get('row', 0))
         if img is None:
             continue
         name = BG_PART_NAMES.get(k, LABELS_BG.get('%03d' % k, 'part'))
         img.save(os.path.join(out_dir, '%03d_%s.png' % (k, safe_name(name))))
         made += 1
+        # 010 额外按连通区域切成单个图标（HP 块/字母/武器图标…）
+        if k == 10 and img is not None:
+            pdir = os.path.join(out_dir, '%03d_%s_parts' % (k, safe_name(name)))
+            if os.path.isdir(pdir):
+                shutil.rmtree(pdir, ignore_errors=True)
+            os.makedirs(pdir, exist_ok=True)
+            for n, (box, piece) in enumerate(_cut_pieces(img)):
+                piece.save(os.path.join(pdir, 'piece_%02d_%dx%d.png' % (n, piece.width, piece.height)))
     log('  bg parts: %d' % made)
     return made
 
@@ -1308,7 +1825,7 @@ def _stage_pair_score(ents, A, B):
 
 # 个别层的图块集从 tilemap 本身分不出来（多套图块集都能泛下），按反编译里
 # sAnatreForestTilesetOffset 的 0x23（tileset[0]=2, tileset[1]=3）固定。
-STAGE_BG_PAIR = {106: (2, 3), 107: (2, 3), 108: (2, 3)}
+STAGE_BG_PAIR = {74: (4, 1), 75: (4, 1), 106: (2, 3), 107: (2, 3), 108: (2, 3)}
 
 
 def compose_stage_map(rom, map_index, stage):
@@ -1513,6 +2030,31 @@ def export_object_sets(rom, out_dir, default_pal, do_sheets=False, log=print, li
                 meta_bank = {i: i for i in range(len(metas))}
         name = LABELS_OBJECT.get('%03d' % idx, 'obj_%d' % idx)
         sdir = os.path.join(out_dir, '%03d_%s' % (idx, safe_name(name)))
+        if idx in OBJECT_PANIM_TIMELINE:
+            made = 0
+            amap = OBJECT_PANIM_TIMELINE[idx]
+            for ai, frames in enumerate(anims):
+                if not frames:
+                    continue
+                plist = object_anim_panim_palettes(rom, amap.get(ai), pal0, frames)
+                for k, fp in enumerate(plist):
+                    adir = os.path.join(sdir, 'anim%d' % ai, 'pal%02d' % k)
+                    os.makedirs(adir, exist_ok=True)
+                    for fi, (midx, dur) in enumerate(frames):
+                        if midx >= len(metas):
+                            continue
+                        mm = metas[midx]
+                        if mm['sheet'] >= len(gfx):
+                            mm = dict(mm, sheet=0)
+                        img = render_frame(mm, gfx, default_pal, fp)
+                        if img is None:
+                            continue
+                        img.save(os.path.join(adir, 'frame_%02d_d%d.png' % (fi, dur)))
+                        made += 1
+            if made:
+                made_sets += 1
+                made_frames += made
+            continue
         states = object_panim_states(rom, idx, pal0)
         variants = []
         if states:
@@ -1557,16 +2099,87 @@ def export_object_sets(rom, out_dir, default_pal, do_sheets=False, log=print, li
 
 
 # Omega ZX（omega_zx.c）的弹幕图形：调色板动画在攻击开始时就覆盖了所在 OBJ bank，
-# 结构体里的调色板是动画开始前的底色，游戏里看到的是调色板动画的各帧，
-# 所以按调色板帧拆成 pal00.. 多套导出（同 object_frames 的做法）。
+# 不能只导静态调色板：要把精灵动画和 PANIM 的计时器一起模拟，才是游戏里的逐帧顺序。
 #   184 exceed_buster -> PANIM_167 @0x2C0 (OBJ bank 6)
-#   185 binding_ball  -> PANIM_170 @0x2C0 (OBJ bank 6)
+#   185 binding_ball  -> PANIM_170 @0x2C0 (OBJ bank 6)，球出现前 Mode5 已经 Step 了 30 帧
 #   186 spark_chaser  -> PANIM_168 @0x2E0 (OBJ bank 7)
 #   187 triple_laser  -> PANIM_169 @0x300 (OBJ bank 8)
-CHARA_PANIM = {184: [167], 185: [170], 186: [168], 187: [169]}
-# 默认帧（脚本顺序）：185 用 PANIM_170 的第 4 帧——红外圈/白/黄/橙/暗红芯，
-# 即游戏截图里那颗环状球的颜色；其它帧仍然保留在 pal00..pal09 里。
-CHARA_PANIM_DEFAULT = {185: 4}
+# 值 = (PANIM id, 精灵出现时调色板已经走过的帧数)
+CHARA_PANIM = {184: (167, 0), 185: (170, 30), 186: (168, 0), 187: (169, 0)}
+
+
+def _meta_bbox(m):
+    xs = [x for a, x, y in m['subs']]
+    ys = [y for a, x, y in m['subs']]
+    xe = [x + SIZES[(a >> 14) & 3][(a >> 12) & 3][0] * 8 for a, x, y in m['subs']]
+    ye = [y + SIZES[(a >> 14) & 3][(a >> 12) & 3][1] * 8 for a, x, y in m['subs']]
+    return min(xs), min(ys), max(xe), max(ye)
+
+
+def _panim_states_timeline(seq, count):
+    """按 Anim_Play/Anim_Update 的时长规则，返回每个 tick 的调色板帧号。
+    seq = [(帧号, 时长), ...]（时长是 AnimCmd.frame，首帧实际为 frame+1）"""
+    out = []
+    cmd = 0
+    dur = seq[0][1] + 1
+    while len(out) < count:
+        out.append(seq[cmd][0])
+        dur -= 1
+        if dur == 0:
+            cmd = (cmd + 1) % len(seq)
+            dur = seq[cmd][1]
+    return out
+
+
+def export_panim_sequence(rom, gfx, anims, metas, default_pal, sdir, pid, phase, log=print):
+    """把精灵动画和调色板动画按同一时间轴渲染：每个 tick 一帧，共用同一画布。
+    输出 animN/frame_XX_palZZ.png（顺序 = 游戏播放顺序）。"""
+    pi = panim_load(rom, pid)
+    if not pi or not pi['colors'] or not pi['script']:
+        return 0
+    seq = pi['script']
+    base = list(gfx[0].get('pal') or default_pal)
+
+    def pal_for(state):
+        p = list(base)
+        for k, c in enumerate(pi['colors'][state]):
+            if 0 <= k < len(p):
+                p[k] = _u16_rgba(c)
+        return p
+
+    os.makedirs(sdir, exist_ok=True)
+    made = 0
+    for ai, frames in enumerate(anims):
+        if not frames:
+            continue
+        ticks = []
+        for i, (midx, dur) in enumerate(frames):
+            d = dur + 1 if i == 0 else dur
+            ticks += [midx] * max(1, d)
+        boxes = [_meta_bbox(metas[m]) for m, _ in frames]
+        x0 = min(b[0] for b in boxes)
+        y0 = min(b[1] for b in boxes)
+        W = max(b[2] for b in boxes) - x0
+        H = max(b[3] for b in boxes) - y0
+        tl = _panim_states_timeline(seq, phase + len(ticks) + 2)
+        adir = os.path.join(sdir, 'anim%d' % ai)
+        if os.path.isdir(adir):
+            shutil.rmtree(adir, ignore_errors=True)
+        os.makedirs(adir, exist_ok=True)
+        for t, midx in enumerate(ticks):
+            state = tl[phase + t]
+            g_use = [dict(g, pal=pal_for(state)) for g in gfx]
+            im = render_frame(metas[midx], g_use, default_pal)
+            if im is None:
+                continue
+            bx0, by0, _, _ = _meta_bbox(metas[midx])
+            canvas = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+            canvas.alpha_composite(im, (bx0 - x0, by0 - y0))
+            canvas.save(os.path.join(adir, 'frame_%02d_pal%02d.png' % (t, state)))
+            made += 1
+    if made:
+        log('  %s: %d frames (panim %d, phase %d)' % (os.path.basename(sdir), made, pid, phase))
+    return made
 
 
 def weapon_pal_variants(rom, idx, gfx):
@@ -1656,20 +2269,17 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             continue
         seen[sig] = label
         sdir = os.path.join(base, safe_name(label))
+        if idx in CHARA_PANIM:
+            _pid, _phase = CHARA_PANIM[idx]
+            made = export_panim_sequence(rom, gfx, anims, metas, default_pal, sdir, _pid, _phase, log=log)
+            if made:
+                total_frames += made
+                total_sets += 1
+            continue
         made = 0
         variants = 0
         if is_weapon:
             pal_variants = weapon_pal_variants(rom, idx, gfx)
-        elif idx in CHARA_PANIM:
-            _states = panim_states(rom, CHARA_PANIM[idx], gfx[0].get('pal'), include_base=False)
-            if _states:
-                pal_variants = [('pal%02d' % i, [dict(_g, pal=_p) for _g in gfx])
-                                for i, _p in enumerate(_states)]
-                _d = CHARA_PANIM_DEFAULT.get(idx)
-                if _d is not None and _d < len(_states):
-                    pal_variants.insert(0, (None, [dict(_g, pal=_states[_d]) for _g in gfx]))
-            else:
-                pal_variants = [(None, gfx)]
         else:
             pal_variants = [(None, gfx)]
         for elem, g_use in pal_variants:
