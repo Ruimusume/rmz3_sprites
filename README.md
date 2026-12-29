@@ -1,4 +1,4 @@
-# RockmanZero3 Sprites Dump
+# Rockman Zero3 Sprites Dump
 
 Restored the export of all sprite assets from the game.
 
