@@ -1,2 +1,4 @@
-# rmz3_sprites
-RockmanZero3 Sprites Dump
+# RockmanZero3 Sprites Dump
+
+
+SHA1: `ff7a801776dc76e6d8c7ef73a6660ae732934a3f`
