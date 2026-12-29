@@ -1,5 +1,7 @@
 # RockmanZero3 Sprites Dump
 
+Restored the export of all sprite assets from the game.
+
 Size: `8388608 bytes`
 
 MD5: `AA9AEEA52DE34B25351E76D70BFBE2B8`
