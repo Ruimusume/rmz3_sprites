@@ -60,6 +60,18 @@ WEAPON_ELEM_FIXED = {82: 'ice', 83: 'flame', 103: 'flame'}
 # Omega Zero 专用：projectile/omega_zero.c 的蓄力斩用 palID 5，
 # 而 omega_zero.c 用 SetWeaponElement(2, 4) 把 bank 5 设成 OMEGA
 WEAPON_OMEGA_IDX = {64}
+# Omega Zero 的光剑弹（projectile/omega_zero.c）用 gOmegaZeroSaberMotions：
+#   CM088/089/090/091/092 三连斩/上挑/天裂斩、 CM064 蓄力斩、 CM098/099 蓄力斩二段
+# 这些武器动画除了 buster/saber 的 4 种元素色外，还要多导一套 gWeaponPalettes[OMEGA]
+WEAPON_OMEGA_EXTRA = {88, 89, 90, 91, 92, 98, 99}
+# Omega Zero 战（boss/omega_zero.c）里 boss 用 Player_LoadZeroPalette(NULL, 8)：
+#   sZeroPalettes[BODY_CHIP_OMEGA]（不写 bank 0/4，而是写在 OMEGA 专门的 bank 4 + 影子 bank 8）
+# 并且直接用 Zero 本体的动作（SetSpriteAnimation MOTION(CMxxx, n)）：
+#   CM000 待机 / CM003 冲刺 / CM004 空中 / CM008 炮 / CM014-16 三连斩 / CM017 上挑
+#   CM018 天裂斩（十裂阵）/ CM020 蓄力 / CM025 空中斩 / CM026 空中翻滚 / CM050 眩晕
+# （CM063_OMEGA_ZERO 自己的 6 段在 63_omega_zero，不受此列影响）
+# 这些动作除普通 Zero 的 none 色板外，多导一套 omega 色板（子目录 omega）
+OMEGA_ZERO_ZERO_MOTIONS = {0, 3, 4, 8, 14, 15, 16, 17, 18, 20, 25, 26, 50}
 # 反编译 dump 明确用 Zero 本体调色板（zero.gbapal）的组
 WEAPON_ZERO_IDX = {142}
 
@@ -73,6 +85,8 @@ def weapon_variants(idx):
     if idx in WEAPON_ELEM_FIXED:
         return [(None, ('weapon', WEAPON_ELEM_FIXED[idx]))]
     if idx in WEAPON_CHIP_IDX:
+        if idx in WEAPON_OMEGA_EXTRA:
+            return [(e, ('weapon', e)) for e in CHIP_ELEMS + ('omega',)]
         return [(e, ('weapon', e)) for e in CHIP_ELEMS]
     return [(e, ('weapon', e)) for e in CHIP_ELEMS]
    # object metasprite table (254)
@@ -141,7 +155,7 @@ STAGE_BG_NAMES = {
     106: 'BG_ANATRE_FOREST_106', 107: 'BG_ANATRE_FOREST_107', 108: 'BG_ANATRE_FOREST_108',
 }
 
-LABELS_BG = {'000': 'gGraphic_Capcom', '001': 'gGraphic_Inti', '002': 'gGraphic_TitleScreen', '003': 'gGraphic_TitleZero', '004': 'gGraphic_TitleCiel', '010': 'gGraphic_HUD', '011': 'gGraphic_MissionStart', '012': 'gGraphic_MissionFailed', '017': 'gGraphic_Unk17', '018': 'gGraphic_LogoDemo', '021': 'gGraphic_ExSkillMenu', '022': 'gGraphic_MiscMenu', '023': 'gGraphic_ElfMenu', '024': 'gGraphic_Zero3D', '033': 'gGraphics_ElfCat', '039': 'gGraphic_Unk39', '040': 'gGraphics_CyberElfTab', '043': 'gGraphic_CodeName', '102': 'gGraphic_GameOverString', '113': 'gGraphic_CsOmegaShip', '128': 'gGraphic_MinigameCiel', '129': 'gGraphic_OpeningAnim0', '130': 'gGraphic_OpeningAnim1', '131': 'gGraphic_OpeningAnim2'}
+LABELS_BG = {'000': 'gGraphic_Capcom', '001': 'gGraphic_Inti', '002': 'gGraphic_TitleScreen', '003': 'gGraphic_TitleZero', '004': 'gGraphic_TitleCiel', '005': 'BG_TITLE_PRESS_START', '006': 'BG_MINIGAME_SELECT', '007': 'BG_MENU_FRAME', '008': 'BG_TITLE_SCREEN_LOGO', '010': 'gGraphic_HUD', '011': 'gGraphic_MissionStart', '012': 'gGraphic_MissionFailed', '017': 'gGraphic_Unk17', '018': 'gGraphic_LogoDemo', '021': 'gGraphic_ExSkillMenu', '022': 'gGraphic_MiscMenu', '023': 'gGraphic_ElfMenu', '024': 'gGraphic_Zero3D', '033': 'gGraphics_ElfCat', '039': 'gGraphic_Unk39', '040': 'gGraphics_CyberElfTab', '043': 'gGraphic_CodeName', '100': 'BG_RESULT', '101': 'BG_SECRET_DISK', '102': 'gGraphic_GameOverString', '103': 'BG_GAMEOVER_KATAKANA', '113': 'gGraphic_CsOmegaShip', '128': 'gGraphic_MinigameCiel', '129': 'BG_MINIGAME_CIEL_BG', '130': 'gGraphic_OpeningAnim1', '131': 'gGraphic_OpeningAnim2'}
 LABELS_DIALOG = {'000': 'MsgBox0', '001': 'Dummy1', '002': 'MugshotZero', '003': 'MugshotBlazin', '004': 'MugshotChildre', '005': 'MugshotHellbat', '006': 'MugshotDeathtanz', '007': 'MugshotCubit', '008': 'MugshotGlacierle', '009': 'MugshotVolteel', '010': 'MugshotTretista', '011': 'MugshotBlazinHuman', '012': 'MugshotChildreHuman', '013': 'MugshotHellbatHuman', '014': 'MugshotDeathtanzHuman', '015': 'MugshotCubitHuman', '016': 'MugshotGlacierleHuman', '017': 'MugshotVolteelHuman', '018': 'MugshotTretistaHuman', '019': 'MugshotAnubis', '020': 'MugshotHanumachine', '021': 'MugshotBlizzack', '022': 'MugshotHarpuia', '023': 'MugshotLeviathan', '024': 'MugshotFefnir', '025': 'MugshotPhantom', '026': 'MugshotX', '027': 'MugshotCopyX', '028': 'MugshotMotherElf', '029': 'MugshotWeil', '030': 'MugshotOmegaWhite', '031': 'MugshotOmegaGold', '032': 'MugshotCiel', '033': 'MugshotCerveau', '034': 'MugshotAlouette', '035': 'MugshotAndrew', '036': 'MugshotHibou', '037': 'MugshotRocinolle', '038': 'MugshotPerroquiet', '039': 'MugshotMenart', '040': 'MugshotDoigt', '041': 'MugshotWeilMonitor', '042': 'MugshotAutruche', '043': 'MugshotPic', '044': 'MugshotHirondelle', '045': 'MugshotFaucon', '046': 'MugshotKiss', '047': 'MugshotBrain', '048': 'MugshotJoan', '049': 'MugshotRouge', '050': 'MugshotSoundOnly', '051': 'MugshotCrea', '052': 'MugshotPrea', '053': 'MugshotSoundOnly2', '054': 'MugshotColbor', '055': 'MugshotCopyXArmor', '056': 'MugshotCielBlur', '058': 'MsgBox1', '059': 'MsgBox2', '060': 'MsgBox3', '061': 'MsgBox4', '062': 'MsgBox5', '063': 'MsgBox6', '064': 'MsgBox7', '065': 'MsgBox8'}
 LABELS_OBJECT = {'000': 'CommonEffect', '001': 'Object1', '002': 'Lemon', '003': 'EmotionBubble', '004': 'ShotCounter', '005': 'Gravel', '006': 'EnemyBatring', '007': 'EnemyGrandCannon', '008': 'EnemyPillarCannon', '009': 'OmegaWhiteHand', '010': 'OmegaWhiteRing', '011': 'OmegaWhiteRecover', '012': 'OmegaWhiteRubble', '013': 'EnemyShrimpolin', '014': 'MenuChipIcon', '015': 'MenuMainMenu', '016': 'EnemyIcebonIcebon', '017': 'EnemyIcebonIce', '018': 'Door2dBlue', '019': 'EnemyPantheonHunter', '020': 'EnemyPantheonGuardian', '021': 'EnemyTopGabyoall', '022': 'EnemyFlopper', '023': 'EnemyGyroCannon', '024': 'EnemySharksealX', '025': 'EnemyLamplort', '026': 'ElementEffectThunder', '027': 'ElementEffectFlame', '028': 'ElementEffectIce', '029': 'EnemyLemmingles', '030': 'EnemyLemminglesNest', '031': 'VolcanoBomb', '032': 'Object32', '033': 'FefnirFireball', '034': 'EnemyCarryarm', '035': 'ContainerContainer', '036': 'Childre36', '037': 'ChildreEarShot', '038': 'Childre38', '039': 'EnemyPantheonAqua', '040': 'EnemySnakecord', '041': 'Hammer', '042': 'EnemyPurpleNerple', '043': 'WormerBody', '044': 'WormerRockDrone', '045': 'MinigamePhantomMine', '046': 'EnemyVolcaire', '047': 'EnemyTileCannon', '048': 'BabyElf48', '049': 'BabyElf49', '050': 'BabyElf50', '051': 'BabyElf51', '052': 'BabyElf52', '053': 'EnemyShelluno', '054': 'DeathtanzRock', '055': 'DeathtanzProjectile', '056': 'EnemyHeavyCannon', '057': 'VolcanoGeyser', '058': 'VolcanoGeyserPlatform', '059': 'VolcanoLavaRiverPlatform', '060': 'ExlifeIndicator', '061': 'Object61', '062': 'EnemyBeetank', '063': 'EnemySwordy', '064': 'Iceball', '065': 'EnemyPuffyBody', '066': 'EnemyPuffyBubble', '067': 'EnemyCrossbyne', '068': 'OldResidentialFallRock', '069': 'ExSkillIcon', '070': 'BeeServer', '071': 'EnemyMellnet', '072': 'Object72', '073': 'AnubisRod', '074': 'AnubisSand', '075': 'AnubisCoffin', '076': 'EnemyPantheonZombie', '077': 'PantheonAquaModBody', '078': 'PantheonAquaModProjectile', '079': 'PantheonAquaModRock', '080': 'Object80', '081': 'MotherElf81', '082': 'MenuElfMenu', '083': 'MenuElfMenuIcon', '084': 'LocomoIfBody', '085': 'LocomoIfPlatform', '086': 'LocomoIfFlame', '087': 'LocomoIfChill', '088': 'LocomoIfIce', '089': 'GlacierleHand', '090': 'GlacierleIcicle', '091': 'CopyXFireShot', '092': 'CopyXElecShot', '093': 'CopyXNormalShot', '094': 'CopyXSlidingSpark', '095': 'CopyXChargeEffect', '096': 'CopyXReflectLaser', '097': 'CopyX97', '098': 'BlizzackIce', '099': 'BlizzackChill', '100': 'BlizzackShoulder', '101': 'Omega1wSword', '102': 'EnemyEyeCannon', '103': 'EnemyGallisni', '104': 'EnemyCapsuleCannon', '105': 'EnemyPantheonBomber', '106': 'HanumachineObj', '107': 'EnemyMothjiro', '108': 'SubArcadiaPlatform', '109': 'EnemyPantheonBase', '110': 'EnemyCarrybeeG', '111': 'Rocket', '112': 'AnatreCube', '113': 'EnemyGeneratorCannon', '114': 'EnemyKeaton', '115': 'ResistanceBaseElevatorDefault', '116': 'Deathlock', '117': 'EnemyClaveker', '118': 'LeverSwitchRed', '119': 'EnemySeimeran', '120': 'Door2dGrayHorizontal', '121': 'EnemyTurtloidS', '122': 'Door2dGrayVertical', '123': 'Teleportal', '124': 'AreaX2Platform', '125': 'WeilLaboPlatform', '126': 'EnemyPetatria', '127': 'DisabledDisk', '128': 'Object128', '129': 'Subtank2', '130': 'PrologueMob', '131': 'PrologueCutsceneMob', '132': 'PrologueCutsceneZero', '133': 'PrologueCutsceneCiel', '134': 'PhantomNinjaStar', '135': 'Phantom135', '136': 'PhantomMakibishi', '137': 'ResistanceBaseElevatorWood', '138': 'ResistanceBaseElevatorMmx', '139': 'EnergyFacilityBtn', '140': 'ResistanceMob', '141': 'Dummy141', '142': 'EnemyShotloid', '143': 'Dummy143', '144': 'ResistanceBaseCielComp0', '145': 'ResistanceBaseCielComp1', '146': 'ResistanceBaseCielComp2', '147': 'ResistanceBaseCielComp3', '148': 'ResistanceBaseCielComp4', '149': 'LogoMegaman', '150': 'LogoZ', '151': 'MissilePlatform', '152': 'MotherElf152', '153': 'VolcanoCoffin', '154': 'GiantElevatorPier', '155': 'GiantElevatorPlatform', '156': 'Object156', '157': 'Smoke157', '158': 'MinigameZero', '159': 'MinigameCopyX', '160': 'MinigamePhantomIcon', '161': 'MinigameHarpuia', '162': 'ResistanceBasePaintingMmbn', '163': 'ResistanceBaseGraffitiZero1', '164': 'ResistanceBaseGraffitiCiel', '165': 'ResistanceBaseGraffitiZero2', '166': 'ResistanceBasePaintingCiel', '167': 'LifeEnergyDefault', '168': 'LifeEnergyX', '169': 'LifeEnergyTank', '170': 'EcrystalDefault', '171': 'EcrystalBall', '172': 'EcrystalGreen', '173': 'ExlifeDefault', '174': 'ExlifeBlue', '175': 'ExlifeGreen', '176': 'ResultDiskDefault', '177': 'ResultDiskBlue', '178': 'ResultDiskRed', '179': 'Object179', '180': 'OceanChildreShip', '181': 'OceanSeaLevelButton', '182': 'Ocean182', '183': 'OceanChildreShipSonicWave', '184': 'X', '185': 'OmegaZxFloatingRock', '186': 'Object186', '187': 'ResistanceAlouette', '188': 'ResistanceKiss', '189': 'ResistanceFaucon', '190': 'ResistanceHirondelle', '191': 'ResistanceAutruche', '192': 'ResistanceRocinolle', '193': 'ResistanceDoigt', '194': 'ResistanceCerveau', '195': 'ResistanceHibou', '196': 'ResistanceAndrew', '197': 'ResistanceMenart', '198': 'ResistancePerroquiet', '199': 'ResistancePic', '200': 'Smoke', '201': 'ResistanceOperator', '202': 'ResistanceBase202', '203': 'Iceblock', '204': 'ResistanceBase204', '205': 'MissionMugshotFirst4', '206': 'MissionMugshotMiddle4', '207': 'MissionMugshotDone', '208': 'MissionMugshotLater4', '209': 'Number', '210': 'LeverSwitchYellow', '211': 'MenuBorder', '212': 'EnemyPantheonFist', '213': 'EnemyCattatank', '214': 'EnemySpearook', '215': 'Object215', '216': 'ResistanceBaseCat216', '217': 'ResistanceBaseCat217', '218': 'ResistanceBaseSeagull', '219': 'EnemyShellcrawler', '220': 'EnemyCannonHopper', '221': 'EnemyMettaur', '222': 'StructuralSteel', '223': 'LightSwitch', '224': 'Rubble', '225': 'OmegaWhiteBody', '226': 'ContainerCrashed0', '227': 'ContainerCrashed1', '228': 'ContainerCrashed2', '229': 'Subtank', '230': 'ResistanceBaseFlyingFish', '231': 'ResistanceBasePlant', '232': 'CielMinigame232', '233': 'CielMinigame233', '234': 'CielMinigame234', '235': 'Object235', '236': 'Spark', '237': 'Rock237', '238': 'Object238', '239': 'FishAngelFish', '240': 'FishSeaBream', '241': 'FishCrab', '242': 'FishSchool', '243': 'Object243', '244': 'CopyXMinigameSlot', '245': 'BossHumanHellbat', '246': 'BossHumanChildre', '247': 'BossHumanBlazin', '248': 'BossHumanDeathtanz', '249': 'BossHumanGlacierle', '250': 'BossHumanCubit', '251': 'BossHumanTretista', '252': 'BossHumanVolteel', '253': 'Object253'}
 
@@ -195,6 +209,181 @@ NAMES = [
     'old_residential_door', 'resistance_base_door', 'ciel', 'unk_195', 'zero_walk', 'weil',
     'cyberspace_door', 'boss_explosion',
 ]
+
+# 输出子目录归类（index -> 相对路径，照反编译 sprites/chara 与 sprites/object 的目录名）：
+# 例：0 -> zero/idle，14 -> zero/saber/triple_slash/1，64 -> weapon/charge_saber_64，
+#     144 -> cyberelf/nurse；6 -> enemy/batring，139 -> energy_facility_btn，225 -> omega_white/body
+CHARA_GROUP = {
+    0: 'zero/idle', 1: 'zero/dying', 2: 'zero/run',
+    3: 'zero/dash', 4: 'zero/air', 5: 'zero/wall',
+    6: 'zero/wall_jump', 7: 'zero/ladder', 8: 'zero/buster/buster',
+    9: 'zero/buster/run', 10: 'zero/buster/dash', 11: 'zero/buster/air',
+    12: 'zero/buster/wall', 13: 'zero/buster/ladder', 14: 'zero/saber/triple_slash/1',
+    15: 'zero/saber/triple_slash/2', 16: 'zero/saber/triple_slash/3', 17: 'zero/saber/slash_up',
+    18: 'zero/saber/split_heaven', 19: 'zero/saber/throw_blade', 20: 'zero/saber/charge',
+    21: 'zero/saber/run/1', 22: 'zero/saber/run/2', 23: 'zero/saber/dash',
+    24: 'zero/saber/gale', 25: 'zero/saber/air', 26: 'zero/saber/air_rolling',
+    27: 'zero/saber/smash', 28: 'zero/saber/wall', 29: 'zero/saber/ladder',
+    30: 'zero/rod/rod', 31: 'zero/rod/up', 32: 'zero/rod/down',
+    33: 'zero/rod/air', 34: 'zero/rod/up_air', 35: 'zero/rod/down_air',
+    36: 'zero/rod/wall', 37: 'zero/rod/ladder', 38: 'zero/idle',
+    39: 'zero/idle', 40: 'zero/shield/shield', 41: 'zero/shield/throw',
+    42: 'zero/shield/walk', 43: 'zero/shield/air', 44: 'zero/shield/throw_air',
+    45: 'zero/shield/wall', 46: 'zero/shield/throw_wall', 47: 'zero/shield/ladder',
+    48: 'zero/shield/throw_ladder', 49: 'zero/stun/49', 50: 'zero/stun/50',
+    51: 'zero/unk_51', 52: 'zero/teleport/start', 53: 'zero/teleport/end',
+    54: 'zero/door', 55: 'zero/rod/charge', 56: 'zero/rod/charge_up',
+    57: 'zero/rod/charge_down', 58: 'zero/rod/charge_air', 59: 'zero/rod/charge_up_air',
+    60: 'zero/rod/charge_down_air', 61: 'zero/rod/charge_wall', 62: 'zero/rod/charge_ladder',
+    63: 'omega_zero', 64: 'weapon/charge_saber_64', 65: 'zero/idle',
+    66: 'zero/idle', 67: 'zero/idle', 68: 'zero/idle',
+    69: 'zero/idle', 70: 'zero/idle', 71: 'zero/idle',
+    72: 'zero/idle', 73: 'zero/idle', 74: 'zero/idle',
+    75: 'zero/idle', 76: 'zero/idle', 77: 'zero/idle',
+    78: 'zero/idle', 79: 'zero/idle', 80: 'weapon/semi_buster',
+    81: 'weapon/burst_shot/bullet', 82: 'weapon/blizz_arrow', 83: 'weapon/burst_shot/firework',
+    84: 'zero/idle', 85: 'zero/idle', 86: 'zero/idle',
+    87: 'zero/idle', 88: 'weapon/triple_slash_1', 89: 'weapon/triple_slash_2',
+    90: 'weapon/triple_slash_3', 91: 'weapon/slash_up', 92: 'weapon/split_heaven',
+    93: 'weapon/throw_blade', 94: 'weapon/charge_saber_94', 95: 'weapon/saber_walk',
+    96: 'weapon/saber_dash', 97: 'weapon/gale_attack', 98: 'weapon/saber_98',
+    99: 'weapon/saber_99', 100: 'weapon/saber_smash', 101: 'weapon/charge_saber_air_101',
+    102: 'weapon/saber_102', 103: 'weapon/soul_launchar_flame', 104: 'weapon/unk_104',
+    105: 'zero/idle', 106: 'zero/idle', 107: 'zero/idle',
+    108: 'weapon/unk_108', 109: 'weapon/unk_109', 110: 'weapon/unk_110',
+    111: 'weapon/unk_111', 112: 'weapon/unk_112', 113: 'weapon/unk_113',
+    114: 'weapon/unk_114', 115: 'weapon/unk_115', 116: 'weapon/unk_116',
+    117: 'weapon/unk_117', 118: 'weapon/unk_118', 119: 'weapon/unk_119',
+    120: 'weapon/unk_120', 121: 'weapon/unk_121', 122: 'weapon/unk_122',
+    123: 'weapon/unk_123', 124: 'weapon/unk_124', 125: 'weapon/unk_125',
+    126: 'weapon/unk_126', 127: 'weapon/unk_127', 128: 'weapon/unk_128',
+    129: 'weapon/unk_129', 130: 'weapon/unk_130', 131: 'weapon/unk_131',
+    132: 'weapon/unk_132', 133: 'weapon/lemon', 134: 'weapon/unk_86',
+    135: 'weapon/unk_87', 136: 'weapon/unk_88', 137: 'weapon/unk_89',
+    138: 'weapon/unk_8a', 139: 'weapon/unk_8b', 140: 'weapon/unk_8c',
+    141: 'weapon/unk_8d', 142: 'weapon/unk_8e', 143: 'zero/idle',
+    144: 'cyberelf/nurse', 145: 'cyberelf/animal', 146: 'cyberelf/hacker',
+    147: 'cyberelf/particle', 148: 'cyberelf/nurse', 149: 'cyberelf/nurse',
+    150: 'cyberelf/nurse', 151: 'cyberelf/nurse', 152: 'cyberelf/nurse',
+    153: 'cyberelf/nurse', 154: 'cyberelf/nurse', 155: 'cyberelf/nurse',
+    156: 'cyberelf/nurse', 157: 'cyberelf/nurse', 158: 'cyberelf/nurse',
+    159: 'cyberelf/nurse', 160: 'megamilpa', 161: 'fefnir',
+    162: 'blazin/blazin', 163: 'blazin/projectile', 164: 'childre',
+    165: 'volteel/volteel', 166: 'volteel/tail', 167: 'deathtanz',
+    168: 'hellbat/hellbat', 169: 'hellbat/laser', 170: 'hellbat/bat',
+    171: 'tretista/tretista', 172: 'tretista/hell_bouncer', 173: 'tretista/projectile',
+    174: 'tretista/laser_claw', 175: 'anubis', 176: 'cubit/cubit',
+    177: 'cubit/flame', 178: 'glacierle', 179: 'copy_x',
+    180: 'blizzack', 181: 'hanumachine', 182: 'omega_zx/omega_zx',
+    183: 'omega_zx/eye_glow', 184: 'omega_zx/exceed_buster', 185: 'omega_zx/binding_ball',
+    186: 'omega_zx/spark_chaser', 187: 'omega_zx/triple_laser', 188: 'phantom',
+    189: 'leviathan', 190: 'harpuia', 191: 'aztec_falcon',
+    192: 'old_residential_door', 193: 'resistance_base_door', 194: 'ciel',
+    195: 'unk_195', 196: 'zero/walk', 197: 'weil',
+    198: 'cyberspace_door', 199: 'boss_explosion',
+}
+
+OBJECT_GROUP = {
+    0: 'effects', 1: '1', 2: 'lemon',
+    3: 'emotion_bubble', 4: 'enemy/shotcounter', 5: 'gravel',
+    6: 'enemy/batring', 7: 'enemy/grand_cannon', 8: 'enemy/pillar_cannon',
+    9: 'omega_white/hand', 10: 'omega_white/ring', 11: 'omega_white/recover',
+    12: 'omega_white/rubble', 13: 'enemy/shrimpolin', 14: 'menu/chip_icon',
+    15: 'menu/main_menu', 16: 'enemy/icebon/icebon', 17: 'enemy/icebon/ice',
+    18: 'door_2d/blue', 19: 'enemy/pantheon_hunter', 20: 'enemy/pantheon_guardian',
+    21: 'enemy/top_gabyoall', 22: 'enemy/flopper', 23: 'enemy/gyro_cannon',
+    24: 'enemy/sharkseal_x', 25: 'enemy/lamplort', 26: 'element_effect/thunder',
+    27: 'element_effect/flame', 28: 'element_effect/ice', 29: 'enemy/lemmingles',
+    30: 'enemy/lemmingles_nest', 31: 'volcano/bomb', 32: '32',
+    33: 'fefnir_fireball', 34: 'enemy/carryarm', 35: 'container/container',
+    36: 'childre/36', 37: 'childre/ear_shot', 38: 'childre/38',
+    39: 'enemy/pantheon_aqua', 40: 'enemy/snakecord', 41: 'hammer',
+    42: 'enemy/purple_nerple', 43: 'wormer/body', 44: 'wormer/rock_drone',
+    45: 'minigame/phantom/mine', 46: 'enemy/volcaire', 47: 'enemy/tile_cannon',
+    48: 'baby_elf/48', 49: 'baby_elf/49', 50: 'baby_elf/50',
+    51: 'baby_elf/51', 52: 'baby_elf/52', 53: 'enemy/shelluno',
+    54: 'deathtanz/rock', 55: 'deathtanz/projectile', 56: 'enemy/heavy_cannon',
+    57: 'volcano/geyser', 58: 'volcano/geyser_platform', 59: 'volcano/lava_river_platform',
+    60: 'exlife_indicator', 61: '61', 62: 'enemy/beetank',
+    63: 'enemy/swordy', 64: 'iceball', 65: 'enemy/puffy/body',
+    66: 'enemy/puffy/bubble', 67: 'enemy/crossbyne', 68: 'old_residential/fall_rock',
+    69: 'menu/exskill_icon', 70: 'bee_server', 71: 'enemy/mellnet',
+    72: '72', 73: 'anubis/rod', 74: 'anubis/sand',
+    75: 'anubis/coffin', 76: 'enemy/pantheon_zombie', 77: 'pantheon_aqua_mod/body',
+    78: 'pantheon_aqua_mod/projectile', 79: 'pantheon_aqua_mod/rock', 80: '80',
+    81: 'mother_elf/81', 82: 'menu/elf_menu', 83: 'menu/elf_menu_icon',
+    84: 'locomo_if/body', 85: 'locomo_if/platform', 86: 'locomo_if/flame',
+    87: 'locomo_if/chill', 88: 'locomo_if/ice', 89: 'glacierle/hand',
+    90: 'glacierle/icicle', 91: 'copy_x/fire_shot', 92: 'copy_x/elec_shot',
+    93: 'copy_x/normal_shot', 94: 'copy_x/sliding_spark', 95: 'copy_x/charge_effect',
+    96: 'copy_x/reflect_laser', 97: 'copy_x/97', 98: 'blizzack/ice',
+    99: 'blizzack/chill', 100: 'blizzack/shoulder', 101: 'omega_white/sword',
+    102: 'enemy/eye_cannon', 103: 'enemy/gallisni', 104: 'enemy/capsule_cannon',
+    105: 'enemy/pantheon_bomber', 106: 'hanumachine_obj', 107: 'enemy/mothjiro',
+    108: 'sub_arcadia_platform', 109: 'enemy/pantheon_base', 110: 'enemy/carrybee_g',
+    111: 'rocket', 112: 'anatre_cube', 113: 'enemy/generator_cannon',
+    114: 'enemy/keaton', 115: 'resistance_base/elevator/default', 116: 'enemy/deathlock',
+    117: 'enemy/claveker', 118: 'lever_switch/red', 119: 'enemy/seimeran',
+    120: 'door_2d/gray/horizontal', 121: 'enemy/turtloid_s', 122: 'door_2d/gray/vertical',
+    123: 'teleportal', 124: 'area_x2_platform', 125: 'weil_labo_platform',
+    126: 'enemy/petatria', 127: 'disabled_disk', 128: '128',
+    129: 'subtank2', 130: 'prologue/mob', 131: 'prologue/cutscene_mob',
+    132: 'prologue/cutscene_zero', 133: 'prologue/cutscene_ciel', 134: 'phantom/ninja_star',
+    135: 'phantom/135', 136: 'phantom/makibishi', 137: 'resistance_base/elevator/wood',
+    138: 'resistance_base/elevator/mmx', 139: 'energy_facility_btn', 140: 'resistance/mob',
+    141: 'effects', 142: 'enemy/shotloid', 143: '143',
+    144: 'resistance_base/ciel_comp/0', 145: 'resistance_base/ciel_comp/1', 146: 'resistance_base/ciel_comp/2',
+    147: 'resistance_base/ciel_comp/3', 148: 'resistance_base/ciel_comp/4', 149: 'logo/megaman',
+    150: 'logo/z', 151: 'missile_platform', 152: 'mother_elf/152',
+    153: 'volcano/coffin', 154: 'giant_elevator_pier', 155: 'giant_elevator_platform',
+    156: '156', 157: 'smoke_157', 158: 'minigame/zero',
+    159: 'minigame/copy_x', 160: 'minigame/phantom/icon', 161: 'minigame/harpuia',
+    162: 'resistance_base/painting/mmbn', 163: 'resistance_base/graffiti/zero1', 164: 'resistance_base/graffiti/ciel',
+    165: 'resistance_base/graffiti/zero2', 166: 'resistance_base/painting/ciel', 167: 'life_energy/default',
+    168: 'life_energy/x', 169: 'life_energy/tank', 170: 'ecrystal/default',
+    171: 'ecrystal/ball', 172: 'ecrystal/green', 173: 'exlife/default',
+    174: 'exlife/blue', 175: 'exlife/green', 176: 'result_disk/default',
+    177: 'result_disk/blue', 178: 'result_disk/red', 179: '179',
+    180: 'ocean/childre_ship', 181: 'ocean/sea_level_button', 182: 'ocean/182',
+    183: 'ocean/childre_ship_sonic_wave', 184: 'x', 185: 'omega_zx_floating_rock',
+    186: '186', 187: 'resistance/alouette', 188: 'resistance/kiss',
+    189: 'resistance/faucon', 190: 'resistance/hirondelle', 191: 'resistance/autruche',
+    192: 'resistance/rocinolle', 193: 'resistance/doigt', 194: 'resistance/cerveau',
+    195: 'resistance/hibou', 196: 'resistance/andrew', 197: 'resistance/menart',
+    198: 'resistance/perroquiet', 199: 'resistance/pic', 200: 'smoke',
+    201: 'resistance/operator', 202: 'resistance_base/202', 203: 'iceblock',
+    204: 'resistance_base/204', 205: 'mission_mugshot/first4', 206: 'mission_mugshot/middle4',
+    207: 'mission_mugshot/done', 208: 'mission_mugshot/later4', 209: 'number',
+    210: 'lever_switch/yellow', 211: 'menu/border', 212: 'enemy/pantheon_fist',
+    213: 'enemy/cattatank', 214: 'enemy/spearook', 215: '215',
+    216: 'resistance_base/cat/216', 217: 'resistance_base/cat/217', 218: 'resistance_base/seagull',
+    219: 'enemy/shellcrawler', 220: 'enemy/cannon_hopper', 221: 'enemy/mettaur',
+    222: 'structural_steel', 223: 'light_switch', 224: 'rubble',
+    225: 'omega_white/body', 226: 'container/crashed', 227: 'container/crashed',
+    228: 'container/crashed', 229: 'subtank', 230: 'resistance_base/flying_fish',
+    231: 'resistance_base/plant', 232: 'ciel_minigame/232', 233: 'ciel_minigame/233',
+    234: 'ciel_minigame/234', 235: '235', 236: 'spark',
+    237: 'rock_237', 238: '238', 239: 'fish/angel_fish',
+    240: 'fish/sea_bream', 241: 'fish/crab', 242: 'fish/school',
+    243: '243', 244: 'copy_x_minigame_slot', 245: 'boss_human/hellbat',
+    246: 'boss_human/childre', 247: 'boss_human/blazin', 248: 'boss_human/deathtanz',
+    249: 'boss_human/glacierle', 250: 'boss_human/cubit', 251: 'boss_human/tretista',
+    252: 'boss_human/volteel', 253: '253',
+}
+
+# 顶层类目（英文）：objects 的一级组名 -> 顶层目录
+#   enemy / boss_human / omega_white ... 等敌人与 BOSS 部件 -> enemies
+#   menu / mission_mugshot / minigame -> menu
+#   其余（机关、道具、抵抗军、门、平台等）仍留在 objects
+OBJECT_TOP = {
+    'enemy': 'enemies', 'boss_human': 'enemies', 'omega_white': 'enemies',
+    'omega_zx_floating_rock': 'enemies', 'copy_x': 'enemies', 'copy_x_minigame_slot': 'enemies',
+    'pantheon_aqua_mod': 'enemies', 'locomo_if': 'enemies', 'fefnir_fireball': 'enemies',
+    'deathtanz': 'enemies', 'glacierle': 'enemies', 'childre': 'enemies', 'blizzack': 'enemies',
+    'anubis': 'enemies', 'phantom': 'enemies', 'wormer': 'enemies', 'mother_elf': 'enemies',
+    'bee_server': 'enemies', 'rock_237': 'enemies',
+    'menu': 'menu', 'mission_mugshot': 'menu', 'minigame': 'menu',
+}
 
 SIZES = {
     0: [(1, 1), (2, 2), (4, 4), (8, 8)],
@@ -432,7 +621,7 @@ class Rom:
         if not (0x08000000 <= first < 0x08000000 + self.n):
             return []
         cnt = (first - (0x08000000 + p)) // 4
-        if cnt <= 0 or cnt > 64:
+        if cnt <= 0 or cnt > 256:
             return []
         out = []
         for i in range(cnt):
@@ -695,8 +884,14 @@ def panim_load(rom, pid):
 
 # 反编译里用 StartPaletteAnimation 挂在对应对象上的调色板动画（可多个 = 不同变体）
 # 084 LocomoIfBody: PANIM_245=炎 / PANIM_247=氷（locomo_if.c）
+# Omega White（omega1w.c）/ Omega Gold（omega1g.c）共用同一批 OMEGA 图形，差异就在调色板动画：
+#   PANIM_271 @640 → OBJ bank 4：手 OM009 / 身 OM225 的「金色」配色（只有 Omega Gold 战会覆盖；
+#              普通存档色板是绿手/红身 = Omega White，两套都导出）
+#   PANIM_11  @672 → OBJ bank 5：光环 OM010 的 12 帧白绿闪动（White & Gold 都开）
+#   PANIM_102/103 @768 → OBJ bank 8：剑 OM101 的 6+6 帧紫闪（Omega Gold）
 OBJECT_PANIM = {84: [245, 247], 171: [171], 172: [172],
-                176: [176], 177: [177], 178: [178]}
+                176: [176], 177: [177], 178: [178],
+                9: [271], 225: [271], 10: [11], 101: [102, 103]}
 # 在 Init 里就 StartPaletteAnimation 的对象（初始调色板在游戏里从不显示，按动画分别挂 PANIM）：
 # 097 CopyX97（copy_x_glow.c）：整个策划只在 Copy X 战出场/反射激光时出现，精灵只占 4 个 32x32 象限
 #   anim0 水平 / anim1 斜向 反射激光蓄力: PANIM_97  @0x300 (OBJ bank 8)，f00..f15 每帧 3 tick = 48 tick（= 动画时长 48）
@@ -717,11 +912,12 @@ def _u16_rgba(v):
 
 
 def panim_states(rom, pids, base_pal, include_base=True):
-    """把若干调色板动画的帧叠到 base_pal 上，返回去重后的状态列表（含初始）。"""
+    """把若干调色板动画的帧叠到 base_pal 上，返回去重后的状态列表（含初始）。
+    去重只比 RGB（不考虑 alpha：base_pal 的 0 号色是透明、PANIM 给的是不透明，同一颜色不算新状态）。"""
     if not pids or not base_pal:
         return None
     states = [list(base_pal)] if include_base else []
-    seen = {tuple(base_pal)} if include_base else set()
+    seen = {tuple(c[:3] for c in base_pal)} if include_base else set()
     for pid in pids:
         pi = panim_load(rom, pid)
         if not pi:
@@ -733,7 +929,7 @@ def panim_states(rom, pids, base_pal, include_base=True):
                 i = pi['start'] + k
                 if 0 <= i < len(p):
                     p[i] = _u16_rgba(c)
-            sig = tuple(p)
+            sig = tuple(c[:3] for c in p)
             if sig in seen:
                 continue
             seen.add(sig)
@@ -864,7 +1060,7 @@ def palette_of_entry(rom, table_addr, idx, stride=20, limit=400):
     return None
 
 
-def export_color_table(rom, table_addr, out_dir, default_pal, labels=None, log=print, limit=400):
+def export_color_table(rom, table_addr, out_dir, default_pal, labels=None, log=print, limit=400, prefix=''):
     """导出一张 ColorGraphic 表（20 字节/项）为图块集 PNG"""
     labels = labels or {}
     os.makedirs(out_dir, exist_ok=True)
@@ -918,8 +1114,8 @@ def export_color_table(rom, table_addr, out_dir, default_pal, labels=None, log=p
         if img is None:
             continue
         name = labels.get('%03d' % k, 'entry')
-        img.save(os.path.join(out_dir, '%03d_%s%s.png' % (
-            k, safe_name(name), '_8bpp' if g['bpp'] == 8 else '')))
+        img.save(os.path.join(out_dir, '%s%03d_%s%s.png' % (
+            prefix, k, safe_name(name), '_8bpp' if g['bpp'] == 8 else '')))
         made += 1
     log('  %s: %d' % (os.path.basename(out_dir), made))
     return made
@@ -1057,7 +1253,7 @@ def export_msgboxes(rom, out_dir, default_pal, labels=None, log=print):
             img = compose_msgbox(rom, k, default_pal, **kw)
             if img is None:
                 continue
-            img.save(os.path.join(out_dir, '%03d_%s%s.png' % (k, name, suffix)))
+            img.save(os.path.join(out_dir, 'dialog_%03d_%s%s.png' % (k, name, suffix)))
             made += 1
     for k in mugs:
         name = safe_name(labels.get('%03d' % k, 'Mugshot%d' % k))
@@ -1065,7 +1261,7 @@ def export_msgboxes(rom, out_dir, default_pal, labels=None, log=print):
             img = compose_msgbox(rom, 0, default_pal, mugshot=k, mugshot_right=right)
             if img is None:
                 continue
-            img.save(os.path.join(out_dir, '%03d_%s%s.png' % (k, name, suffix)))
+            img.save(os.path.join(out_dir, 'dialog_%03d_%s%s.png' % (k, name, suffix)))
             made += 1
     # ▼ 箭头：TextPrinter_PrintJIS(gAsciiCaret, ...) 用 JIS 字体 tile 960+0x5E-0x20 = 1022，字模是 sFontJIS[62]
     fpal = _font_pal(rom, FONT_PAL)
@@ -1078,7 +1274,7 @@ def export_msgboxes(rom, out_dir, default_pal, labels=None, log=print):
             v = (b & 0xF) if xx % 2 == 0 else (b >> 4)
             if v and v < len(fpal):
                 px[xx, yy] = fpal[v]
-    img.save(os.path.join(out_dir, 'caret_down.png'))
+    img.save(os.path.join(out_dir, 'dialog_caret_down.png'))
     made += 1
     log('  msgbox: %d' % made)
     return made
@@ -1224,7 +1420,7 @@ def compose_bg_map(rom, map_index, bg_gfx_table, gfx_index=None, pal_override=No
     # 菜单/过场类整屏 BG 的 tilemap 固定 32 格宽（GBA BG 按 32 格对齐），实际屏幕只有
     # 30 格 = 240px，右边 2 格永远看不到：001 是左边 2 格的复制，113 是填充色。
     # 舞台背景层是滚动/循环贴图，保留 256 宽。
-    if w == 32 and map_index not in STAGE_BG_STAGE:
+    if w == 32 and map_index not in STAGE_BG_STAGE and map_index not in BG_SCROLL_MAPS:
         img = img.crop((0, 0, 240, img.height))
     bbox = img.getchannel('A').getbbox()
     if bbox is None:
@@ -1255,6 +1451,7 @@ def export_zero3d(rom, out_dir, log=print):
 # bg_map 的调色板动画（telop.c: StartPaletteAnimation(sTelopPalAnims[..], 32)）
 BG_PANIM = {
     2: [(240, 416)],          # TitleScreen: intro.c StartPaletteAnimation(PANIM_240, 416)
+    6: [(64, 0)],             # Minigame select: intro.c Intro_SelectMinigame StartPaletteAnimation(PANIM_64, 0)
     11: [(205, 32)],          # Mission Start: telop.c PANIM_205, arg 32
     12: [(206, 32)],          # Mission Failed
     13: [(205, 32)],          # Mission Completed
@@ -1269,7 +1466,23 @@ BG_PANIM = {
 #   129 = MINIGAME_CIEL_BG（只有 tilemap，图块用 128 的）
 #   130~133 = 开场隧道动画（4 张 tilemap，图块 = ANIM1(0..511) + ANIM2(512..1021) 拼起来）
 BG_GFX_COMBINE = {129: (128, None), 130: (130, None), 131: (130, [131]),
-                  132: (130, [131]), 133: (130, [131])}
+                  132: (130, [131]), 133: (130, [131]),
+                  # 只有 tilemap 没有图形（或图形是空壳）的项：按反编译里 load 时用的图形取 tiles/调色板（bg.h 注释）
+                  5: (3, None),     # BG_TITLE_PRESS_START：「スタートボタンをおしてください」, 用 BG_TITLE_ZERO 的图块
+                  6: (22, None),    # BG_MINIGAME_SELECT：ミニゲーム選択画面, 用 BG_MISC_MENU 的图块（intro.c + PANIM_64）
+                  7: (22, None),    # BG_MENU_FRAME：菜单框（未使用）, BG_MISC_MENU
+                  8: (2, None),     # BG_TITLE_SCREEN_LOGO：标题 logo（8bpp）, 用 BG_TITLE_SCREEN 的图块
+                  100: (22, None),  # BG_RESULT：リザルト画面, BG_MISC_MENU
+                  101: (22, None),  # BG_SECRET_DISK：シークレットディスク画面, BG_MISC_MENU
+                  103: (102, None)}  # BG_GAMEOVER_KATAKANA：ゲームオーバー画面のカタカナ, BG_GAMEOVER_PATTERN
+# 32 格宽但不能按 240 裁的 tilemap：
+#   112~127 = 过场 CG 1枚絵（BG_CS_*）——整张 256 宽都是画面，例如 113 OMEGASHIP 内容横跨 0..256、
+#             120 WEIL_SPEECH 横跨 0..256，之前裁 240 会丢掉右侧 16px；
+#   129 = BG_MINIGAME_CIEL_BG（ciel.c 的 CielMinigame_Update 里 BG2HOFS/BG2VOFS 按 bgScroll 逐帧滚动，
+#             32×32 整张 256 宽都会露出；它的「图形」gGraphic_OpeningAnim0 是 size=0 的空壳，
+#             真正图块来自 128 gGraphic_MinigameCiel，调色板用 128 的 3 个 bank（dst=2），
+#             map 里所有格 palette 都写 3 → 第二组颜色）
+BG_SCROLL_MAPS = set(range(112, 128)) | {129}
 
 
 # telop.c 的 MISSION START / FAILED / COMPLETED（gBgGraphics 第 11/12/13 项）：
@@ -1422,7 +1635,7 @@ def export_bg_maps(rom, out_dir, log=print, limit=400):
                 # 011/012/013 的滑入 / 倾斜 / 滑出动画（HBlank 逐行改 BG0HOFS）
                 frames = _mission_frames(rom, k)
                 if frames:
-                    adir = os.path.join(out_dir, '%03d_%s_anim' % (k, safe_name(name)))
+                    adir = os.path.join(out_dir, 'bg_%03d_%s_anim' % (k, safe_name(name)))
                     if os.path.isdir(adir):
                         shutil.rmtree(adir, ignore_errors=True)
                     os.makedirs(adir, exist_ok=True)
@@ -1433,14 +1646,14 @@ def export_bg_maps(rom, out_dir, log=print, limit=400):
                     img = compose_bg_map(rom, k, BG_TABLE, gfx_index=gx, pal_override=p, extra_gfx=extra)
                     if img is None:
                         continue
-                    img.save(os.path.join(out_dir, '%03d_%s_pal%02d.png' % (k, safe_name(name), i)))
+                    img.save(os.path.join(out_dir, 'bg_%03d_%s_pal%02d.png' % (k, safe_name(name), i)))
                     made += 1
             covered.add(k)
             continue
         img = compose_bg_map(rom, k, BG_TABLE, gfx_index=gx, extra_gfx=extra)
         if img is None:
             continue
-        img.save(os.path.join(out_dir, '%03d_%s.png' % (k, safe_name(name))))
+        img.save(os.path.join(out_dir, 'bg_%03d_%s.png' % (k, safe_name(name))))
         made += 1
         covered.add(k)
     log('  bg_map: %d' % made)
@@ -1668,6 +1881,152 @@ def _stage_clear_text(g):
     return out
 
 
+# ---- HUD（BG_HP_GAUGE = gBgGraphics[10] = gGraphic_HUD，190 个 4bpp tile）----
+# 规律来源：src/bg0/hud.c（HUD_DrawHPAndWeapons / HUD_DrawBossHP）、src/player.c、src/score.h、
+# include/constants/miscs.h。hud.c 写 BGMAP_PAIR 用 0x1200 + 局部号（CHAR_BASE(0) 的 tile 编号），
+# 这里统一用局部号（= 0x12xx - 0x1200，0..189），注释里写回原 0x12xx 方便对照。
+HUD_RANK_LETTERS = 'FEDCBAS'                        # score.h RANK_F=0..RANK_S=6 → 0x1204+rank（local 4..10）
+HUD_WEAPON_NAMES = ('buster', 'saber', 'rod', 'shield')  # WeaponIDu8 0..3
+HUD_ELEMENTS = ((0, 'none'), (1, 'thunder'), (2, 'flame'), (3, 'ice'))  # miscs.h ELEMENT_*
+
+
+def _hud_ofs(element):
+    """属性色 tile 偏移：hud.c 的 ofs = (element&1)*TILE_PAIR(8,8) + (element&2)*TILE_PAIR(0x30,0x30)。
+    none 0 / thunder(+8) / flame(+0x30) / ice(+0x38)。"""
+    return (element & 1) * 8 + (element & 2) * 0x30
+
+
+def _hud_tile(tiles, pal, t):
+    """取 HUD 的局部图块 t 为 8×8 RGBA（透明底，越界/空块返回全透明）。"""
+    im = Image.new('RGBA', (8, 8), (0, 0, 0, 0))
+    _blit_tile8(im.load(), 0, 0, tiles, t, pal)
+    return im
+
+
+def _hud_screen_image(g, pal, maxhp=16, hp=None, main=1, sub=2, element=0, rank=0):
+    """按 src/bg0/hud.c 的 HUD_DrawHPAndWeapons 布局拼一张 HUD 整图（32×20 格，输出按内容裁 bbox，透明底）。
+      (x=0) 行 10/11 = HP 横条 pair 0x120B/0C、0x122B/2C；
+      行 12..15 = 主/副武器 16×16 图标：上格 0x120D/0E+2w+ofs，下格主武器 0x124D/4E+2w+ofs，
+        副武器（或 main==sub 时的同武器）0x122D/2E+2w+ofs，均 + ofs = _hud_ofs(element)；
+      列 0 自下（行 9）往上 = HP 格：满 0x1220/21 空 0x12A0/A1（hp>maxhp 时用双倍色 0x1222/23、0x12A2/A3），
+        半格 = 空 -(hp&3)*0x20；格数 maxhp//4；
+      再上 1 行 = 顶盖 (0x1200,0x1201)；列 2 三格（行 y / y-1 / y-2）= 0x122A / 0x1204+rank / 0x124A。
+    样例默认：HP 满、main=saber、sub=rod、rank F、无属性。"""
+    tiles = g['tiles']
+    W, H = 32, 20
+    grid = [-1] * (W * H)           # 局部 tile 号，-1 = 空
+
+    def pair(x, y, l, r):
+        grid[y * W + x] = l
+        grid[y * W + x + 1] = r
+
+    ofs = _hud_ofs(element)
+    pair(0, 10, 0x0B, 0x0C)
+    pair(0, 11, 0x2B, 0x2C)
+    pair(0, 12, 0x0D + 2 * main + ofs, 0x0E + 2 * main + ofs)
+    if main == sub:
+        pair(0, 13, 0x2D + 2 * main + ofs, 0x2E + 2 * main + ofs)
+    else:
+        pair(0, 13, 0x4D + 2 * main + ofs, 0x4E + 2 * main + ofs)
+        pair(0, 14, 0x0D + 2 * sub + ofs, 0x0E + 2 * sub + ofs)
+        pair(0, 15, 0x2D + 2 * sub + ofs, 0x2E + 2 * sub + ofs)
+
+    if hp is None:
+        hp = maxhp
+    full, empty = (0x22, 0xA2) if hp > maxhp else (0x20, 0xA0)   # 双倍 / 普通配色
+    h = hp - maxhp if hp > maxhp else hp
+    y = 9
+    for i in range(0, maxhp, 4):
+        if i + 4 <= h:
+            pair(0, y, full, full + 1)
+        elif i > h:
+            pair(0, y, empty, empty + 1)
+        else:
+            d = (h & 3) * 0x20         # 半格 = 空色 − (hp&3)*0x20
+            pair(0, y, empty - d, empty + 1 - d)
+        y -= 1
+    pair(0, y, 0x00, 0x01)
+    grid[y * W + 2] = 0x2A
+    grid[(y - 1) * W + 2] = 0x04 + rank
+    grid[(y - 2) * W + 2] = 0x4A
+
+    img = Image.new('RGBA', (W * 8, H * 8), (0, 0, 0, 0))
+    px = img.load()
+    for i, t in enumerate(grid):
+        if t >= 0:
+            _blit_tile8(px, (i % W) * 8, (i // W) * 8, tiles, t, pal)
+    bbox = img.getchannel('A').getbbox()
+    return None if bbox is None else img.crop(bbox)
+
+
+def _hud_parts(g, pal):
+    """把 gGraphic_HUD（190 个 4bpp tile）按 hud.c / score.h / player.h 的规律切成单件（local 号 = 0x12xx-0x1200）：
+      rank 字母 8×8：local 4..10 = 0x1204+rank（F..S；白「Lv」点阵本身和字母在同一个 tile 里）；
+      完整 LV 方块 8×24：从上到下 local 0x4A(0x124A 顶盖) → 4+rank(字母) → 0x2A(0x122A 底盖)；
+      武器图标 16×16：上格 pair(0x0D+2w+ofs, 0x0E+2w+ofs)，下格 main pair(0x4D+2w,0x4E+2w) / sub 或同武器 pair(0x2D+2w,0x2E+2w)，
+        w = WeaponIDu8 0..3（buster/saber/rod/shield），ofs = _hud_ofs(element)（4 色 none/thunder/flame/ice）；
+      HP 格 pair：满 (0x20,0x21) 空 (0xA0,0xA1) 双倍满 (0x22,0x23) 双倍空 (0xA2,0xA3)，
+        半格 = 空 − (hp&3)*0x20 → local 0x80/0x60/0x40（双倍 0x82/0x62/0x42）；
+      boss 血条（HUD_DrawBossHP，每 32 血一段共 3 段 3 色）：满 (0x24+2n,0x25+2n)、空 (0xA4+2n,0xA5+2n)，
+        半格 = 空 − (hp&3)*0x20；
+      固定件：HP 顶盖 (0x00,0x01)、boss 顶盖 (0x02,0x03)、HP 横条 (0x0B,0x0C)/(0x2B,0x2C)、
+        boss 横条 (0x4B,0x4C)/(0x6B,0x6C)、单格 0x2A / 0x4A。
+    仅作为拆分规律留存（导出不落地单件文件）。返回 [(文件名, Image), ...]（透明底）。"""
+    tiles = g['tiles']
+
+    def pair_img(l, r):
+        im = Image.new('RGBA', (16, 8), (0, 0, 0, 0))
+        im.paste(_hud_tile(tiles, pal, l), (0, 0))
+        im.paste(_hud_tile(tiles, pal, r), (8, 0))
+        return im
+
+    def icon(top, bot):
+        im = Image.new('RGBA', (16, 16), (0, 0, 0, 0))
+        im.paste(pair_img(top, top + 1), (0, 0))
+        im.paste(pair_img(bot, bot + 1), (0, 8))
+        return im
+
+    out = []
+    for i, ch in enumerate(HUD_RANK_LETTERS):
+        out.append(('rank_%d_%s' % (i, ch), _hud_tile(tiles, pal, 4 + i)))
+    for i, ch in enumerate(HUD_RANK_LETTERS):
+        comp = Image.new('RGBA', (8, 24), (0, 0, 0, 0))
+        comp.paste(_hud_tile(tiles, pal, 0x4A), (0, 0))
+        comp.paste(_hud_tile(tiles, pal, 4 + i), (0, 8))
+        comp.paste(_hud_tile(tiles, pal, 0x2A), (0, 16))
+        out.append(('rank_Lv_%s' % ch, comp))
+    for e, ename in HUD_ELEMENTS:
+        ofs = _hud_ofs(e)
+        for w, wname in enumerate(HUD_WEAPON_NAMES):
+            out.append(('weapon_main_%s_%s' % (wname, ename), icon(0x0D + 2 * w + ofs, 0x4D + 2 * w + ofs)))
+            out.append(('weapon_sub_%s_%s' % (wname, ename), icon(0x0D + 2 * w + ofs, 0x2D + 2 * w + ofs)))
+    out.append(('hp_seg_full', pair_img(0x20, 0x21)))
+    out.append(('hp_seg_empty', pair_img(0xA0, 0xA1)))
+    out.append(('hp_seg_full_double', pair_img(0x22, 0x23)))
+    out.append(('hp_seg_empty_double', pair_img(0xA2, 0xA3)))
+    for k in (1, 2, 3):
+        t = 0xA0 - k * 0x20
+        out.append(('hp_seg_partial_%dof4' % (4 - k), pair_img(t, t + 1)))
+    for k in (1, 2, 3):
+        t = 0xA2 - k * 0x20
+        out.append(('hp_seg_partial_double_%dof4' % (4 - k), pair_img(t, t + 1)))
+    for n in range(3):
+        out.append(('boss_hp_full_%d' % (n + 1), pair_img(0x24 + 2 * n, 0x25 + 2 * n)))
+        out.append(('boss_hp_empty_%d' % (n + 1), pair_img(0xA4 + 2 * n, 0xA5 + 2 * n)))
+        for k in (1, 2, 3):
+            t = 0xA4 + 2 * n - k * 0x20
+            out.append(('boss_hp_partial_%d_%dof4' % (n + 1, 4 - k), pair_img(t, t + 1)))
+    out.append(('hud_pair_0B_0C', pair_img(0x0B, 0x0C)))
+    out.append(('hud_pair_2B_2C', pair_img(0x2B, 0x2C)))
+    out.append(('hud_pair_4B_4C', pair_img(0x4B, 0x4C)))
+    out.append(('hud_pair_6B_6C', pair_img(0x6B, 0x6C)))
+    out.append(('hud_single_2A', _hud_tile(tiles, pal, 0x2A)))
+    out.append(('hud_single_4A', _hud_tile(tiles, pal, 0x4A)))
+    out.append(('hud_pair_00_01', pair_img(0x00, 0x01)))
+    out.append(('hud_pair_02_03', pair_img(0x02, 0x03)))
+    return out
+
+
 def export_bg_parts(rom, out_dir, covered, default_pal, log=print):
     """导出 gBgGraphics 里没被 bg_map 用到的独立图形（HUD/称号/精灵图标等），
     以及零3D的 9 张预渲染帧已由 zero3d 输出，这里跳过。"""
@@ -1695,13 +2054,13 @@ def export_bg_parts(rom, out_dir, covered, default_pal, log=print):
         g['pal'] = pal
         img = None
         if k == 10:
-            # HUD：0 号色是包色（黑），必须当不透明渲染
-            img = tiles_preview(g['tiles'], g['bpp'], _opaque0(pal or default_pal), g.get('row', 0))
+            # HUD：按 hud.c 的 HUD_DrawHPAndWeapons 布局拼一张完整 HUD（样例：HP 满、main=saber、sub=rod、rank F、无属性）
+            img = _hud_screen_image(g, pal or default_pal)
         elif k == 14:
             # 014 只出动画（014_Warning_anim/），不再单独出一张 014_Warning.png
             full, frames = _warning_frames(rom, g)
             if full is not None:
-                adir = os.path.join(out_dir, '014_Warning_anim')
+                adir = os.path.join(out_dir, 'bg_014_Warning_anim')
                 if os.path.isdir(adir):
                     shutil.rmtree(adir, ignore_errors=True)
                 os.makedirs(adir, exist_ok=True)
@@ -1713,12 +2072,12 @@ def export_bg_parts(rom, out_dir, covered, default_pal, log=print):
             if variants:
                 img = variants[0][1]
                 # 紫描边版（与蓝版同字形，可交替闪）
-                variants[1][1].save(os.path.join(out_dir, '015_StageClear_purple.png'))
+                variants[1][1].save(os.path.join(out_dir, 'bg_015_StageClear_purple.png'))
         elif k == 16:
             # 016 只出动画（016_GameOver_anim/），不再单独出一张 016_GameOver.png
             frames = _gameover_text(rom, g)
             if frames:
-                adir = os.path.join(out_dir, '016_GameOver_anim')
+                adir = os.path.join(out_dir, 'bg_016_GameOver_anim')
                 if os.path.isdir(adir):
                     shutil.rmtree(adir, ignore_errors=True)
                 os.makedirs(adir, exist_ok=True)
@@ -1731,16 +2090,16 @@ def export_bg_parts(rom, out_dir, covered, default_pal, log=print):
         if img is None:
             continue
         name = BG_PART_NAMES.get(k, LABELS_BG.get('%03d' % k, 'part'))
-        img.save(os.path.join(out_dir, '%03d_%s.png' % (k, safe_name(name))))
+        img.save(os.path.join(out_dir, 'bg_%03d_%s.png' % (k, safe_name(name))))
         made += 1
-        # 010 额外按连通区域切成单个图标（HP 块/字母/武器图标…）
+        # 010（gGraphic_HUD）：只输出 010_HP_Gauge.png 和 4 种属性色的整图样例。
+        # 单件拆分规律（rank 字母 / LV 方块 / 武器图标 4 色 / HP 格 / boss 血条等）见 _hud_parts 的注释，不再生成单件文件。
         if k == 10 and img is not None:
-            pdir = os.path.join(out_dir, '%03d_%s_parts' % (k, safe_name(name)))
-            if os.path.isdir(pdir):
-                shutil.rmtree(pdir, ignore_errors=True)
-            os.makedirs(pdir, exist_ok=True)
-            for n, (box, piece) in enumerate(_cut_pieces(img)):
-                piece.save(os.path.join(pdir, 'piece_%02d_%dx%d.png' % (n, piece.width, piece.height)))
+            # 4 种属性色（none/thunder/flame/ice）的 HUD 整图样例；无属性那张就是 img，不用重拼
+            for e, ename in HUD_ELEMENTS:
+                v = img if e == 0 else _hud_screen_image(g, pal or default_pal, element=e)
+                if v is not None:
+                    v.save(os.path.join(out_dir, 'bg_%03d_%s_elem_%s.png' % (k, safe_name(name), ename)))
     log('  bg parts: %d' % made)
     return made
 
@@ -1763,7 +2122,7 @@ def _font_pal(rom, addr, n=16):
 
 
 def export_fonts(rom, out_dir, log=print):
-    """把三套字体按字面排成图（黑底不透明：字形主色是白色，透明底在白底看图器里几乎看不见）"""
+    """把三套字体按字面排成图（透明底）"""
     os.makedirs(out_dir, exist_ok=True)
     made = 0
     pal = _font_pal(rom, FONT_PAL)
@@ -1778,7 +2137,7 @@ def export_fonts(rom, out_dir, log=print):
 
     # tall：每行 1024 字节 = 上半 16 格(512B) + 下半 16 格(512B)
     rows = 26
-    img = Image.new('RGBA', (16 * 8, rows * 16), (0, 0, 0, 255))
+    img = Image.new('RGBA', (16 * 8, rows * 16), (0, 0, 0, 0))
     px = img.load()
     for r in range(rows):
         base = FONT_TALL + r * 1024
@@ -1789,7 +2148,7 @@ def export_fonts(rom, out_dir, log=print):
     made += 1
 
     # jis：16 列 x 8 行的 8x8 图块
-    img = Image.new('RGBA', (16 * 8, 8 * 8), (0, 0, 0, 255))
+    img = Image.new('RGBA', (16 * 8, 8 * 8), (0, 0, 0, 0))
     px = img.load()
     for t in range(128):
         put_tile(px, rom.data, FONT_JIS + t * 32, (t % 16) * 8, (t // 16) * 8)
@@ -1799,7 +2158,7 @@ def export_fonts(rom, out_dir, log=print):
     # big：每行 2048 字节 = 上半 16x2 格(1024B) + 下半 16x2 格(1024B)，调色板用第一套
     pal = _font_pal(rom, FONT_BIG_PAL)
     rows = 15
-    img = Image.new('RGBA', (16 * 16, rows * 16), (0, 0, 0, 255))
+    img = Image.new('RGBA', (16 * 16, rows * 16), (0, 0, 0, 0))
     px = img.load()
     for r in range(rows):
         base = FONT_BIG + r * 2048
@@ -1817,7 +2176,7 @@ def export_fonts(rom, out_dir, log=print):
             if any(p[0] or p[1] or p[2] for p in cell.getdata()):
                 cells.append(cell)
     crows = (len(cells) + 15) // 16
-    cimg = Image.new('RGBA', (16 * 16, crows * 16), (0, 0, 0, 255))
+    cimg = Image.new('RGBA', (16 * 16, crows * 16), (0, 0, 0, 0))
     for i, cell in enumerate(cells):
         cimg.paste(cell, ((i % 16) * 16, (i // 16) * 16))
     cimg.save(os.path.join(out_dir, 'font_big.png'))
@@ -1862,7 +2221,31 @@ def _stage_pair_score(ents, A, B):
 
 # 个别层的图块集从 tilemap 本身分不出来（多套图块集都能泛下），按反编译里
 # sAnatreForestTilesetOffset 的 0x23（tileset[0]=2, tileset[1]=3）固定。
-STAGE_BG_PAIR = {74: (4, 1), 75: (4, 1), 106: (2, 3), 107: (2, 3), 108: (2, 3)}
+STAGE_BG_PAIR = {
+    # 来自反编译：加载该 bg map 的 layer 例程下标 → chunkBehavior nibble 出现该下标的格子 → 其 tilesetOffset pair。
+    # （map index: (hi, lo) 或 (hi, lo, 'stacked with next')
+    40: (0, 1), 41: (0, 1), 42: (3, 4),
+    43: (0, 1), 44: (0, 1), 45: (0, 1), 46: (0, 1),
+    47: (6, 4), 48: (6, 4), 49: (6, 4), 50: (6, 4),
+    51: (6, 4), 52: (6, 4), 53: (6, 4), 54: (6, 4),
+    55: (0, 2),
+    56: (2, 1), 57: (2, 1),
+    58: (1, 2), 59: (1, 2), 60: (1, 2),
+    61: (0, 1), 62: (0, 3),
+    63: (0, 1), 64: (0, 1), 65: (4, 3),
+    66: (0, 2),
+    67: (4, 5), 68: (4, 5), 69: (4, 5), 70: (4, 5), 71: (4, 5),
+    72: (0, 3), 73: (0, 3), 74: (4, 5), 75: (4, 5), 76: (4, 5),
+    77: (0, 6), 78: (0, 5),
+    79: (0, 3), 80: (0, 4),
+    81: (3, 4), 82: (3, 4), 83: (3, 4), 84: (3, 4),
+    85: (3, 4), 86: (3, 4), 87: (3, 4), 88: (3, 4),
+    89: (5, 6),
+    90: (4, 3), 91: (4, 3), 92: (4, 3), 93: (4, 3),
+    94: (0, 2), 95: (0, 2), 96: (0, 2),
+    97: (0, 1), 98: (0, 1),
+    106: (2, 1), 107: (2, 1), 108: (2, 1),
+}
 
 
 def compose_stage_map(rom, map_index, stage):
@@ -2945,6 +3328,14 @@ def export_stage_maps(rom, out_dir, log=print, only=None):
                     for dx, dy, sx, sy, sw, sh in STAGE_INIT_SHIFTS[name]:
                         reg = im.crop((sx * 16, sy * 16, (sx + sw) * 16, (sy + sh) * 16))
                         im.paste(reg, (dx * 16, dy * 16))
+                if li == 0 and part > 0:
+                    # 逻辑右半复用 32 格宽的地形 ChunkMap1：引擎的 gWorld.map.tilemap 只有 W0*15=480 列（tilemap[0]=480），
+                    # 右半读到 t.x=480+x' → index = 2 + x' + (t.y+1)*480 → 同一张地图往下错 1 行（画面整幅上移 1 tile=16px）；
+                    # 底部 16px 落在 tilemap 外（=0 = 空白）。part=1 就是上移 16px。
+                    shifted = Image.new('RGBA', im.size, (0, 0, 0, 0))
+                    sy = 16 * part
+                    shifted.paste(im.crop((0, sy, im.width, im.height)), (0, 0))
+                    im = shifted
                 layers.append((prios[li], li, im))
             if not layers:
                 continue
@@ -2962,12 +3353,26 @@ def export_stage_maps(rom, out_dir, log=print, only=None):
     return made
 
 
+# 反编译里用 CpuFastCopy 把两张 bg map 拼成一屏的图层：
+#   TXT256x512（上下拼，256×512）：ocean 45+46 / 43+44 / 57+56；ice_base 63+64；
+#     sunken_library 67+68 / 69+70；giant_elevator 96+95 / 91+93
+#   TXT512x256（左右拼，512×h）：missile_factory 81+82；resistance_base 58+59
+BG_STACK_V = [(45, 46), (43, 44), (57, 56), (63, 64), (67, 68), (69, 70), (96, 95), (91, 93)]
+BG_STACK_H = [(81, 82), (58, 59)]
+# 47..54 是火山喷发 8 帧，已在 stage_anim/volcano_eruption 输出，stage_bg 不重复
+BG_SKIP = {47, 48, 49, 50, 51, 52, 53, 54}
+
+
 def export_stage_bg(rom, out_dir, log=print):
     """舞台背景层（43~98 / 106~108）。每张是 32×32 或小块的 tilemap，
-    游戏里按 layer/相机拼到 512×256 的 BG 上并滚动/循环。"""
+    游戏里按 layer/相机拼到 512×256 的 BG 上并滚动/循环。
+    另外输出上下拼接成 256×512 一屏的组合（BG_STACK）。"""
     os.makedirs(out_dir, exist_ok=True)
     made = 0
+    imgs = {}
     for k in sorted(STAGE_BG_STAGE):
+        if k in BG_SKIP:
+            continue
         try:
             img = compose_stage_map(rom, k, STAGE_BG_STAGE[k])
         except Exception:
@@ -2979,6 +3384,33 @@ def export_stage_bg(rom, out_dir, log=print):
             img.putalpha(a)
         name = STAGE_BG_NAMES.get(k, 'BG_%d' % k)
         img.save(os.path.join(out_dir, '%03d_%s.png' % (k, name)))
+        imgs[k] = img
+        made += 1
+    # 上下拼屏
+    for a, b in BG_STACK_V:
+        ia, ib = imgs.get(a), imgs.get(b)
+        if ia is None or ib is None:
+            continue
+        w = max(ia.width, ib.width)
+        st = Image.new('RGBA', (w, ia.height + ib.height), (0, 0, 0, 0))
+        st.paste(ia, (0, 0))
+        st.paste(ib, (0, ia.height))
+        na = STAGE_BG_NAMES.get(a, 'BG_%d' % a)
+        nb = STAGE_BG_NAMES.get(b, 'BG_%d' % b)
+        st.save(os.path.join(out_dir, '%03d_%s+%03d_%s_stack.png' % (a, na, b, nb)))
+        made += 1
+    # 左右拼屏
+    for a, b in BG_STACK_H:
+        ia, ib = imgs.get(a), imgs.get(b)
+        if ia is None or ib is None:
+            continue
+        h = max(ia.height, ib.height)
+        st = Image.new('RGBA', (ia.width + ib.width, h), (0, 0, 0, 0))
+        st.paste(ia, (0, 0))
+        st.paste(ib, (ia.width, 0))
+        na = STAGE_BG_NAMES.get(a, 'BG_%d' % a)
+        nb = STAGE_BG_NAMES.get(b, 'BG_%d' % b)
+        st.save(os.path.join(out_dir, '%03d_%s+%03d_%s_stackLR.png' % (a, na, b, nb)))
         made += 1
     log('  stage bg: %d' % made)
     return made
@@ -3014,15 +3446,20 @@ def _object_gfx_set(rom, idx):
         metas = rom.metasprites(idx, OBJ_META_TABLE)
     except Exception:
         metas = []
+    n0 = len(g0['tiles']) // (64 if g0['bpp'] == 8 else 32)
     need = {}
     for mm in metas:
         mx = 0
         for (a, x, y) in mm['subs']:
+            t0 = a & 0x3FF
             tw, th = SIZES[(a >> 14) & 3][(a >> 12) & 3]
-            mx = max(mx, (a & 0x3FF) + tw * th)
+            # 单块占位帧：直接指向图块表后 1 格的空白块（tile==n0，x=y=0），
+            # 游戏里用来当「不显示」占位（如 139 能量设施按钮的 metas 30/31/34）
+            if t0 == n0 and len(mm['subs']) == 1 and x == 0 and y == 0:
+                continue
+            mx = max(mx, t0 + tw * th)
         need[mm['sheet']] = max(need.get(mm['sheet'], 0), mx)
     out = [g0]
-    n0 = len(g0['tiles']) // (64 if g0['bpp'] == 8 else 32)
     if n0 < need.get(0, 0):
         # 自身的图放不下这些帧（如 030 LemminglesNest 共用 Lemmingles 的图）
         # 在图形池里找“能装下且最近”的一项
@@ -3057,6 +3494,55 @@ def _object_gfx_set(rom, idx):
         else:
             out.append(g0)
     return out
+
+
+def _export_efacility_btn_139(rom, sdir, default_pal):
+    """139 EnergyFacilityBtn（src/enemy/reactor_core_switch.c）：
+      anim 号 = dir + state*24（dir=0..23 绕反应堆核的朝向）；
+      state 0 完整 / 1 受损 用 palID 0 → OBJ bank 4，reactor_core.c 的 PANIM_203 把它做成 4 帧红色脉冲；
+      state 2 打坏 用 palID 1 → bank 5，PANIM_204 写死为原始调色板；
+      占位空帧（state0/1 的 dir11..13，state2 的 dir10..14）跳过。
+    输出 state0_intact/pal203_f0..f3/dirNN.png、state1_damaged/pal203_f0..f3/dirNN.png、state2_broken/dirNN.png。"""
+    gfx = _object_gfx_set(rom, 139)
+    metas = rom.metasprites(139, OBJ_META_TABLE)
+    anims = rom.animations(139, OBJ_ANIM_TABLE)
+    base_pal = gfx[0].get('pal')
+    p203 = panim_load(rom, 203)
+    p204 = panim_load(rom, 204)
+
+    def pal_with(pi, fi):
+        p = list(base_pal)
+        for k, c in enumerate(pi['colors'][fi]):
+            i = pi['start'] + k
+            if 0 <= i < len(p):
+                p[i] = _u16_rgba(c)
+        return p
+
+    pulse = [pal_with(p203, i) for i in range(len(p203['colors']))] if p203 else []
+    broken = pal_with(p204, 0) if p204 else base_pal
+    defs = [
+        ('state0_intact', 0, [('pal203_f%d' % i, p) for i, p in enumerate(pulse)] or [('', base_pal)]),
+        ('state1_damaged', 1, [('pal203_f%d' % i, p) for i, p in enumerate(pulse)] or [('', base_pal)]),
+        ('state2_broken', 2, [('', broken)]),
+    ]
+    made = 0
+    for sname, st, plist in defs:
+        for pname, pal in plist:
+            pdir = os.path.join(sdir, sname, pname) if pname else os.path.join(sdir, sname)
+            os.makedirs(pdir, exist_ok=True)
+            for d in range(24):
+                ai = st * 24 + d
+                if ai >= len(anims) or not anims[ai]:
+                    continue
+                midx = anims[ai][0][0]
+                if midx >= len(metas):
+                    continue
+                img = render_frame(metas[midx], gfx, default_pal, pal)
+                if img is None or img.getchannel('A').getbbox() is None:
+                    continue        # 占位空帧（游戏里该 dir 不显示）
+                img.save(os.path.join(pdir, 'dir%02d.png' % d))
+                made += 1
+    return made
 
 
 def export_object_sets(rom, out_dir, default_pal, do_sheets=False, log=print, limit=254):
@@ -3094,7 +3580,17 @@ def export_object_sets(rom, out_dir, default_pal, do_sheets=False, log=print, li
             if okp:
                 meta_bank = {i: i for i in range(len(metas))}
         name = LABELS_OBJECT.get('%03d' % idx, 'obj_%d' % idx)
-        sdir = os.path.join(out_dir, '%03d_%s' % (idx, safe_name(name)))
+        leaf = '%03d_%s' % (idx, safe_name(name))
+        grp = OBJECT_GROUP.get(idx)
+        top = OBJECT_TOP.get(grp.split('/')[0], 'objects') if grp else 'objects'
+        # 不再保留分组中间层：直接 顶层类目/<编号_名字>（如 enemies/006_EnemyBatring、menu/014_MenuChipIcon）
+        sdir = os.path.join(out_dir, top, leaf)
+        if idx == 139:
+            made = _export_efacility_btn_139(rom, sdir, default_pal)
+            if made:
+                made_sets += 1
+                made_frames += made
+            continue
         if idx in OBJECT_PANIM_TIMELINE:
             made = 0
             amap = OBJECT_PANIM_TIMELINE[idx]
@@ -3312,12 +3808,16 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             metas = rom.metasprites(idx)
             is_weapon = idx >= 64 and name.startswith('weapon')
             gfx = rom.graphics(idx, prefer_inline=(idx >= 64 and not is_weapon))
+            omega_gfx = None
             if idx < 64:
                 # 角色：默认 none 身体；Omega Zero（idx 63）用 omega 套
                 chip = 8 if name == 'omega_zero' else 0
                 zp = rom.palette_n(ZERO_PAL_BASE + chip * 32, 32)
                 for _g in gfx:
                     _g['pal'] = zp
+                if idx in OMEGA_ZERO_ZERO_MOTIONS:
+                    zom = rom.palette_n(ZERO_PAL_BASE + 8 * 32, 32)
+                    omega_gfx = [dict(_g, pal=zom) for _g in gfx]
         except Exception:
             continue
         if not anims or not metas or not gfx:
@@ -3333,7 +3833,10 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             index_lines.append('%s  = same as %s (skipped)' % (label, seen[sig]))
             continue
         seen[sig] = label
-        sdir = os.path.join(base, 'sprites', safe_name(label))
+        grp = CHARA_GROUP.get(idx)
+        ctop = grp.split('/')[0] if grp else None
+        # 不再保留中间层（如 zero/air/04_zero_air）→ characters/zero/04_zero_air
+        sdir = os.path.join(base, 'characters', ctop, safe_name(label)) if ctop else os.path.join(base, 'characters', safe_name(label))
         if idx in CHARA_PANIM:
             _pid, _phase = CHARA_PANIM[idx]
             made = export_panim_sequence(rom, gfx, anims, metas, default_pal, sdir, _pid, _phase, log=log)
@@ -3345,6 +3848,8 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
         variants = 0
         if is_weapon:
             pal_variants = weapon_pal_variants(rom, idx, gfx)
+        elif omega_gfx is not None:
+            pal_variants = [(None, gfx), ('omega', omega_gfx)]
         else:
             pal_variants = [(None, gfx)]
         for elem, g_use in pal_variants:
@@ -3367,10 +3872,10 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             total_frames += made
             total_sets += 1
             index_lines.append('%-46s anims %2d%s  frames %4d' % (label, variants // len(pal_variants),
-                                                              ' x%d套' % len(pal_variants) if is_weapon and len(pal_variants) > 1 else '', made))
+                                                              ' x%d套' % len(pal_variants) if len(pal_variants) > 1 else '', made))
 
     try:
-        export_object_sets(rom, os.path.join(base, 'objects'), default_pal,
+        export_object_sets(rom, base, default_pal,
                            do_sheets=False, log=log)
     except Exception as _e:
         log('object frames failed: %s' % _e)
@@ -3378,18 +3883,18 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
     if do_tables:
         try:
             log('exporting bg maps / msgbox / dialog ...')
-            export_color_table(rom, DIALOG_TABLE, os.path.join(base, 'dialog'),
-                               default_pal, LABELS_DIALOG, log=log)
-            nmaps, covered = export_bg_maps(rom, os.path.join(base, 'bg', 'bg_map'), log=log)
-            export_bg_parts(rom, os.path.join(base, 'bg', 'bg_parts'), covered, default_pal, log=log)
-            export_stage_bg(rom, os.path.join(base, 'bg', 'stage_bg'), log=log)
-            export_stage_maps(rom, os.path.join(base, 'bg', 'stage_maps'), log=log)
-            export_stage_anims(rom, os.path.join(base, 'bg', 'stage_anim'), log=log)
-            export_fonts(rom, os.path.join(base, 'font'), log=log)
-            export_zero3d(rom, os.path.join(base, 'bg', 'zero3d'), log=log)
-            export_msgboxes(rom, os.path.join(base, 'dialog'), default_pal,
+            export_color_table(rom, DIALOG_TABLE, os.path.join(base, 'menu'),
+                               default_pal, LABELS_DIALOG, log=log, prefix='dialog_')
+            nmaps, covered = export_bg_maps(rom, os.path.join(base, 'menu'), log=log)
+            export_bg_parts(rom, os.path.join(base, 'menu'), covered, default_pal, log=log)
+            export_stage_bg(rom, os.path.join(base, 'maps', 'stage_bg'), log=log)
+            export_stage_maps(rom, os.path.join(base, 'maps', 'stage_maps'), log=log)
+            export_stage_anims(rom, os.path.join(base, 'maps', 'stage_anim'), log=log)
+            export_fonts(rom, os.path.join(base, 'menu', 'font'), log=log)
+            export_zero3d(rom, os.path.join(base, 'menu', 'zero3d'), log=log)
+            export_msgboxes(rom, os.path.join(base, 'menu'), default_pal,
                             LABELS_DIALOG, log=log)
-            export_cyberelf_mugshots(rom, os.path.join(base, 'cyberelf'), default_pal, log=log)
+            export_cyberelf_mugshots(rom, os.path.join(base, 'menu', 'cyberelf'), default_pal, log=log)
         except Exception as _e:
             log('table export failed: %s' % _e)
 
