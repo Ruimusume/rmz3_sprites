@@ -107,7 +107,7 @@ STAGE_TILESET_ADDRS = (
 
 # 舞台背景层的 tilemap -> 场景（按 constants/bg.h 与各 stage/*/map_def.c 对应）
 STAGE_BG_STAGE = {}
-for _a, _b, _s in ((43, 46, 'waterside'), (47, 54, 'volcano'), (55, 55, 'ruin'),
+for _a, _b, _s in ((40, 42, 'snow'), (43, 46, 'waterside'), (47, 54, 'volcano'), (55, 55, 'ruin'),
                    (56, 57, 'waterside'), (58, 60, 'resistance_base'), (61, 62, 'desert'),
                    (63, 65, 'antarctic'), (66, 66, 'area_x2'), (67, 71, 'waterside'),
                    (72, 76, 'weil_labo'), (77, 78, 'snow'), (79, 80, 'plant'),
@@ -116,6 +116,7 @@ for _a, _b, _s in ((43, 46, 'waterside'), (47, 54, 'volcano'), (55, 55, 'ruin'),
         STAGE_BG_STAGE[_k] = _s
 
 STAGE_BG_NAMES = {
+    40: 'BG_SPACECRAFT_OUTSIDE_40', 41: 'BG_SPACECRAFT_SNOWFALL_41', 42: 'BG_SPACECRAFT_OMEGA_42',
     43: 'BG_OCEAN_43', 44: 'BG_OCEAN_44', 45: 'BG_OCEAN_45', 46: 'BG_OCEAN_46',
     47: 'BG_VOLCANO_47', 48: 'BG_VOLCANO_48', 49: 'BG_VOLCANO_49', 50: 'BG_VOLCANO_50',
     51: 'BG_VOLCANO_51', 52: 'BG_VOLCANO_52', 53: 'BG_VOLCANO_53', 54: 'BG_VOLCANO_54',
@@ -950,7 +951,14 @@ def compose_msgbox(rom, idx, default_pal, w8=MSG_FULL_W8, table=None, mugshot=No
     img = Image.new('RGBA', (W, rows * 8), (0, 0, 0, 0))
     px = img.load()
 
+    def clear(cx, cy):
+        for yy in range(8):
+            for xx in range(8):
+                px[cx * 8 + xx, cy * 8 + yy] = (0, 0, 0, 0)
+
     def put(t, cx, cy, xflip=False):
+        # 地图项是整格替换（不是叠画），先清空该格再写，否则上一张图块的残留像素会留下
+        clear(cx, cy)
         _blit_tile8(px, cx * 8, cy * 8, tiles, t, pal, hf=xflip)
 
     last = W // 8 - 1
@@ -985,6 +993,7 @@ def compose_msgbox(rom, idx, default_pal, w8=MSG_FULL_W8, table=None, mugshot=No
         mt = gm['tiles'] if gm is not None else b''
 
     def putm(ti, cx, cy, xflip=False):
+        clear(cx, cy)
         if ti < 0 or (ti + 1) * 32 > len(mt):
             return
         _blit_tile8(px, cx * 8, cy * 8, mt, ti, mpal, hf=xflip)
@@ -1071,6 +1080,42 @@ def export_msgboxes(rom, out_dir, default_pal, labels=None, log=print):
     img.save(os.path.join(out_dir, 'caret_down.png'))
     made += 1
     log('  msgbox: %d' % made)
+    return made
+
+
+# 精灵（Cyber Elf）菜单头像表 gElfMugshotGraphics（src/data/graphic_table/cyberelf.s）：
+# 0x08635F24 起 48 项（0..42 精灵头像，43..47 分类图标），每项 16 图块 = 32x32（row=32px），
+# 调色板 dst=11（43..45 是 16 色），不在 BG/DIALOG/OBJECT/CHARA 任何一张表里，之前漏导了。
+ELF_MUGSHOT_TABLE = 0x635F24
+ELF_MUGSHOT_NAMES = {
+    0: 'MartinaA', 1: 'MartinaB', 2: 'MartinaC', 3: 'NurseRedA', 4: 'NurseRedB',
+    5: 'NurseBlueA', 6: 'NurseBlueB', 7: 'NurseBlueC', 8: 'NurseBlueB_2', 10: 'NurseGreen',
+    12: 'Cloppe', 13: 'SlimeA', 14: 'SlimeB', 15: 'SlimeC', 16: 'CheetahA', 17: 'CheetahB',
+    18: 'MayaA', 19: 'MayaB', 20: 'KwappaA', 21: 'KwappaB', 22: 'GambulA', 23: 'GambulB',
+    24: 'Bird', 25: 'SeaOtter', 26: 'Bee', 27: 'Archix', 28: 'ByseA', 29: 'ByseB',
+    30: 'ByseC', 31: 'Dylphina', 32: 'NinjaA', 33: 'NinjaB', 34: 'Miko', 35: 'Clokkle',
+    36: 'Metall', 37: 'ArmorA', 38: 'ArmorB', 39: 'Stopx', 40: 'GiantA', 41: 'GiantB',
+    42: 'Whistle', 43: 'TypeNurse', 44: 'TypeAnimal', 45: 'TypeHacker',
+    46: 'MottdottA', 47: 'MottdottB',
+}
+
+
+def export_cyberelf_mugshots(rom, out_dir, default_pal, log=print):
+    """精灵菜单的头像/分类图标（32x32）"""
+    os.makedirs(out_dir, exist_ok=True)
+    made = 0
+    for k in range(48):
+        p = ELF_MUGSHOT_TABLE + k * 20
+        g = rom._gfx_entry(p)
+        if g is None or not g['tiles']:
+            continue
+        pal = palette_of_entry(rom, ELF_MUGSHOT_TABLE, k) or default_pal
+        img = tiles_preview(g['tiles'], g['bpp'], pal, g.get('row', 0))
+        if img is None:
+            continue
+        img.save(os.path.join(out_dir, '%02d_%s.png' % (k, ELF_MUGSHOT_NAMES.get(k, 'Elf%d' % k))))
+        made += 1
+    log('  cyberelf: %d' % made)
     return made
 
 
@@ -1372,12 +1417,6 @@ def export_bg_maps(rom, out_dir, log=print, limit=400):
         dst = rom.data[BG_TABLE + gidx * 20 + 19]
         states = bg_panim_states(rom, BG_PANIM.get(k), base, dst) if k in BG_PANIM else None
         if states:
-            for i, p in enumerate(states):
-                img = compose_bg_map(rom, k, BG_TABLE, gfx_index=gx, pal_override=p, extra_gfx=extra)
-                if img is None:
-                    continue
-                img.save(os.path.join(out_dir, '%03d_%s_pal%02d.png' % (k, safe_name(name), i)))
-                made += 1
             if k in MISSION_PANIM:
                 # 011/012/013 的滑入 / 倾斜 / 滑出动画（HBlank 逐行改 BG0HOFS）
                 frames = _mission_frames(rom, k)
@@ -1388,6 +1427,13 @@ def export_bg_maps(rom, out_dir, log=print, limit=400):
                     os.makedirs(adir, exist_ok=True)
                     for n, fr in enumerate(frames):
                         fr.save(os.path.join(adir, 'frame_%02d.png' % n))
+            else:
+                for i, p in enumerate(states):
+                    img = compose_bg_map(rom, k, BG_TABLE, gfx_index=gx, pal_override=p, extra_gfx=extra)
+                    if img is None:
+                        continue
+                    img.save(os.path.join(out_dir, '%03d_%s_pal%02d.png' % (k, safe_name(name), i)))
+                    made += 1
             covered.add(k)
             continue
         img = compose_bg_map(rom, k, BG_TABLE, gfx_index=gx, extra_gfx=extra)
@@ -1651,35 +1697,33 @@ def export_bg_parts(rom, out_dir, covered, default_pal, log=print):
             # HUD：0 号色是包色（黑），必须当不透明渲染
             img = tiles_preview(g['tiles'], g['bpp'], _opaque0(pal or default_pal), g.get('row', 0))
         elif k == 14:
+            # 014 只出动画（014_Warning_anim/），不再单独出一张 014_Warning.png
             full, frames = _warning_frames(rom, g)
             if full is not None:
-                img = full
                 adir = os.path.join(out_dir, '014_Warning_anim')
                 if os.path.isdir(adir):
                     shutil.rmtree(adir, ignore_errors=True)
                 os.makedirs(adir, exist_ok=True)
                 for n, fr in enumerate(frames):
                     fr.save(os.path.join(adir, 'frame_%02d.png' % n))
+            continue
         elif k == 15:
             variants = _stage_clear_text(g)
             if variants:
                 img = variants[0][1]
-                # 另外两种写法：紫描边版（与蓝版同字形，可交替闪）和 168x8 小号版
+                # 紫描边版（与蓝版同字形，可交替闪）
                 variants[1][1].save(os.path.join(out_dir, '015_StageClear_purple.png'))
-                variants[2][1].save(os.path.join(out_dir, '015_StageClear_small.png'))
         elif k == 16:
+            # 016 只出动画（016_GameOver_anim/），不再单独出一张 016_GameOver.png
             frames = _gameover_text(rom, g)
             if frames:
-                img = frames[9] if len(frames) > 9 else frames[-1]
-                bb = img.getchannel('A').getbbox()
-                if bb:
-                    img = img.crop(bb)
                 adir = os.path.join(out_dir, '016_GameOver_anim')
                 if os.path.isdir(adir):
                     shutil.rmtree(adir, ignore_errors=True)
                 os.makedirs(adir, exist_ok=True)
                 for n, fr in enumerate(frames):
                     fr.save(os.path.join(adir, 'frame_%02d.png' % n))
+            continue
         if img is None:
             img = tiles_preview(g['tiles'], g['bpp'], pal or default_pal,
                                 BG_PART_COLS.get(k, 0) * 8 if k in BG_PART_COLS else g.get('row', 0))
@@ -1718,7 +1762,7 @@ def _font_pal(rom, addr, n=16):
 
 
 def export_fonts(rom, out_dir, log=print):
-    """把三套字体按字面排成图（透明底，颜色取自 ROM 调色板）"""
+    """把三套字体按字面排成图（黑底不透明：字形主色是白色，透明底在白底看图器里几乎看不见）"""
     os.makedirs(out_dir, exist_ok=True)
     made = 0
     pal = _font_pal(rom, FONT_PAL)
@@ -1733,7 +1777,7 @@ def export_fonts(rom, out_dir, log=print):
 
     # tall：每行 1024 字节 = 上半 16 格(512B) + 下半 16 格(512B)
     rows = 26
-    img = Image.new('RGBA', (16 * 8, rows * 16), (0, 0, 0, 0))
+    img = Image.new('RGBA', (16 * 8, rows * 16), (0, 0, 0, 255))
     px = img.load()
     for r in range(rows):
         base = FONT_TALL + r * 1024
@@ -1744,7 +1788,7 @@ def export_fonts(rom, out_dir, log=print):
     made += 1
 
     # jis：16 列 x 8 行的 8x8 图块
-    img = Image.new('RGBA', (16 * 8, 8 * 8), (0, 0, 0, 0))
+    img = Image.new('RGBA', (16 * 8, 8 * 8), (0, 0, 0, 255))
     px = img.load()
     for t in range(128):
         put_tile(px, rom.data, FONT_JIS + t * 32, (t % 16) * 8, (t // 16) * 8)
@@ -1754,7 +1798,7 @@ def export_fonts(rom, out_dir, log=print):
     # big：每行 2048 字节 = 上半 16x2 格(1024B) + 下半 16x2 格(1024B)，调色板用第一套
     pal = _font_pal(rom, FONT_BIG_PAL)
     rows = 15
-    img = Image.new('RGBA', (16 * 16, rows * 16), (0, 0, 0, 0))
+    img = Image.new('RGBA', (16 * 16, rows * 16), (0, 0, 0, 255))
     px = img.load()
     for r in range(rows):
         base = FONT_BIG + r * 2048
@@ -1763,7 +1807,19 @@ def export_fonts(rom, out_dir, log=print):
             put_tile(px, rom.data, base + c * 64 + 32, c * 16 + 8, r * 16)
             put_tile(px, rom.data, base + 1024 + c * 64, c * 16, r * 16 + 8)
             put_tile(px, rom.data, base + 1024 + c * 64 + 32, c * 16 + 8, r * 16 + 8)
-    img.save(os.path.join(out_dir, 'font_big.png'))
+    # 紧凑版 font_big.png：sFontBig 是按字码定位的（154 个字形散在 240 格里，中间全是空洞，看着不整齐），
+    # 只把有字形的按字码顺序 16 个一行紧凑排开
+    cells = []
+    for r in range(rows):
+        for c in range(16):
+            cell = img.crop((c * 16, r * 16, c * 16 + 16, r * 16 + 16))
+            if any(p[0] or p[1] or p[2] for p in cell.getdata()):
+                cells.append(cell)
+    crows = (len(cells) + 15) // 16
+    cimg = Image.new('RGBA', (16 * 16, crows * 16), (0, 0, 0, 255))
+    for i, cell in enumerate(cells):
+        cimg.paste(cell, ((i % 16) * 16, (i // 16) * 16))
+    cimg.save(os.path.join(out_dir, 'font_big.png'))
     made += 1
     log('  fonts: %d' % made)
     return made
@@ -1900,6 +1956,304 @@ def compose_stage_map(rom, map_index, stage):
     return img
 
 
+# 图块动画（gTilesetAnims @ 0x087D5A2C）：每组 = 连续的同 tile/row 条目，每帧是一小条图块（4bpp），
+# 运行时用 LOAD_ANIM_TILES 覆盖进 stage 图块集（tile 字段 = 相对 charbase 的图块号，
+# 对应 stage 图块集里第 tile 号起的图块）；调色板不改（pal.size=0）。分组同 include/tileset_anims.h。
+TILESET_ANIM_TABLE = 0x7D5A2C
+TILESET_ANIMS = [
+    ('ANIM_LAVA0', 0, 5, 'volcano'), ('ANIM_SPIKE_SCREW', 5, 4, 'volcano'),
+    ('ANIM_LAVA_GLASS', 9, 5, 'volcano'), ('ANIM_VOLCANO_14', 14, 4, 'volcano'),
+    ('ANIM_ERUPTION', 18, 7, 'volcano'), ('ANIM_LAVA_RIVER', 25, 4, 'volcano'),
+    ('ANIM_REPAIR_FACTORY_CONVEYOR', 33, 4, 'factory'), ('ANIM_IRON_SCRAP', 37, 5, 'factory'),
+    ('ANIM_MUSHROOM1', 42, 5, 'ruin'), ('ANIM_MUSHROOM2', 47, 4, 'ruin'),
+    ('ANIM_MUSHROOM3', 51, 5, 'ruin'), ('ANIM_WOOD56', 56, 2, 'ruin'),
+    ('ANIM_CMD_TELEPORTER_EMISSION', 58, 8, 'resistance_base'),
+    ('ANIM_ICE_BASE_PIPELINE', 66, 6, 'antarctic'),
+    ('ANIM_ELEC_LEAKAGE', 72, 6, 'waterside'), ('ANIM_ELECARC', 78, 5, 'waterside'),
+    ('ANIM_ELECCAGE', 83, 5, 'waterside'), ('ANIM_PROLOGUE_SNOW', 88, 4, 'snow'),
+    ('ANIM_FACTORY92', 92, 1, 'factory'),
+    ('ANIM_UNK93', 93, 5, 'plant'), ('ANIM_EFACILITY_CRYSTAL', 98, 3, 'plant'),
+    ('ANIM_UNK101', 101, 9, 'plant'), ('ANIM_FAN', 110, 2, 'plant'),
+    ('ANIM_ELEC_METER', 112, 4, 'plant'), ('ANIM_EFACILITY_LIQUID', 116, 8, 'plant'),
+    ('ANIM_EFACILITY124', 124, 4, 'plant'),
+    ('ANIM_MISSILE_CONVEYOR', 128, 8, 'missile'), ('ANIM_MISSILE_CONSOLE', 136, 4, 'missile'),
+    ('ANIM_BEACON_LIGHT', 140, 8, 'missile'), ('ANIM_BUILDING_SMOKE', 148, 5, 'missile'),
+    ('ANIM_GELEVATOR_PF', 153, 5, 'elevator'),
+    ('ANIM_ANATRE_SPHERE', 158, 3, 'forest'),
+    ('ANIM_OCEAN_AQUARIUM', 161, 8, 'waterside'),
+    ('ANIM_PROPELLER_PUMP', 169, 3, 'waterside'),
+    ('ANIM_ELECCAGE2', 172, 5, 'weil_labo'),
+]
+
+
+# tileset_anims.h 注释里指明覆盖哪套图块集的动画（stage key, 该 stage 图块集列表下标）
+TILESET_ANIM_TS = {
+    'ANIM_LAVA_GLASS': 4,        # VolcanoTileset4
+    'ANIM_UNK101': 4,            # PlantTileset4
+    'ANIM_BUILDING_SMOKE': 6,    # MissileTileset6
+    'ANIM_GELEVATOR_PF': 2,      # ElevatorTileset2
+    'ANIM_ANATRE_SPHERE': 2,     # ForestTileset2
+    'ANIM_OCEAN_AQUARIUM': 2,    # WatersideTileset2
+    'ANIM_PROPELLER_PUMP': 2,    # WatersideTileset2
+    'ANIM_ELECCAGE2': 2,         # WeilLaboTileset2
+}
+
+
+def _stage_anim_pal(rom, stage_key, tile, ntiles, ts_idx=None):
+    """调色板：注释指定了 tileset 就用它；否则找该 stage 里能装下 tile..tile+ntiles 的图块集
+    （LOAD_ANIM_TILES 不改调色板，pal.size=0）"""
+    addrs = dict(STAGE_TILESET_ADDRS).get(stage_key) or []
+    if ts_idx is not None and 0 <= ts_idx < len(addrs):
+        g = _stage_gfx(rom, addrs[ts_idx])
+        if g is not None and g['pal']:
+            return g['pal'], g.get('dst', 0)
+    for a in addrs:
+        g = _stage_gfx(rom, a)
+        if g is None or not g['pal']:
+            continue
+        base = g.get('tile', 0)
+        n = len(g['tiles']) // 32
+        if base <= tile and tile + ntiles <= base + n:
+            return g['pal'], g.get('dst', 0)
+    return None, 0
+
+
+def _stage_anim_bank(rom, stage_key, tile, ntiles):
+    """该 anim 的图块号在本 stage 的 bg map 里实际用的调色板 bank（取最多的）；找不到返回 None"""
+    c = {}
+    for k, st in STAGE_BG_STAGE.items():
+        if st != stage_key:
+            continue
+        e = BG_MAP_TABLE + k * 4
+        t = e + rom.u32(e)
+        if t + 8 > rom.n or rom.u32(t) != 0x00010001:
+            continue
+        w, h = rom.u16(t + 4), rom.u16(t + 6)
+        if not (1 <= w <= 64 and 1 <= h <= 64):
+            continue
+        for i in range(w * h):
+            en = rom.u16(t + 8 + i * 2)
+            tv = en & 0x3FF
+            if tile <= tv < tile + ntiles:
+                b = (en >> 12) & 0xF
+                c[b] = c.get(b, 0) + 1
+    if not c:
+        return None
+    return max(c.items(), key=lambda kv: kv[1])[0]
+
+
+def export_stage_anims(rom, out_dir, log=print):
+    """舞台图块动画（gTilesetAnims）逐帧渲染 + 火山喷发 8 帧"""
+    os.makedirs(out_dir, exist_ok=True)
+    made = 0
+    for name, start, cnt, stage in TILESET_ANIMS:
+        adir = os.path.join(out_dir, name)
+        os.makedirs(adir, exist_ok=True)
+        for i in range(cnt):
+            p = TILESET_ANIM_TABLE + (start + i) * 20
+            g = rom._gfx_entry(p)
+            if g is None:
+                continue
+            nt = len(g['tiles']) // 32
+            pal, dst = _stage_anim_pal(rom, stage, g['tile'], nt, TILESET_ANIM_TS.get(name))
+            if not pal:
+                continue
+            # 图块用调色板 bank：先看该段图块号在 stage bg map 里实际用的 bank，
+            # 取该 bank 对应的 16 色（tileset 调色板从 dst bank 开始装）；没找到就用 dst bank
+            bank = _stage_anim_bank(rom, stage, g['tile'], nt)
+            if bank is not None and bank >= dst:
+                off = (bank - dst) * 16
+                pal = pal[off:off + 16] if off + 16 <= len(pal) else pal[:16]
+            else:
+                pal = pal[:16]
+            # props bit0 = map2d：行是按「字节」给的（32 字节 = 1 个图块），每行 rowsize/32 个图块，
+            # 在 VRAM 里放到 32 格宽的行的前几格（与 map 的宽度一致）；非 map2d 才是线性顺序的条。
+            props = rom.u16(p + 10)
+            rowsz = g.get('row', 0) or 0
+            if props & 1:
+                tpr = max(1, rowsz // 32)
+                rowpx = tpr * 8
+            else:
+                rowpx = rowsz
+            img = tiles_preview(g['tiles'], g['bpp'], pal, rowpx)
+            if img is None:
+                continue
+            img.save(os.path.join(adir, 'frame_%02d.png' % i))
+            made += 1
+    # 火山喷发 8 帧（BG_VOLCANO_47..54，16x16 图块 = 128x128，画在 256x512 屏的 (7,2)/(7,34)）
+    vdir = os.path.join(out_dir, 'volcano_eruption')
+    os.makedirs(vdir, exist_ok=True)
+    for i in range(8):
+        img = compose_stage_map(rom, 47 + i, 'volcano')
+        if img is None:
+            continue
+        img.save(os.path.join(vdir, 'frame_%02d.png' % i))
+        made += 1
+    log('  stage anims: %d' % made)
+    return made
+
+
+# 半透明层（map_def.c 的 BLDCNT/BLDALPHA 混合，eva/16 为 TGT1 图层的透明度）：
+#   ocean     BG_OCEAN_45/46（Ocean_Layer2Update 里同时加载 45/46）：BLDALPHA_BLEND(4, 12)
+#   sunken    BG_SUNKEN_LIBRARY_67/68（Layer2Update 里同时加载 67/68）：(4, 12)
+#             BG_SUNKEN_LIBRARY_69/70（Layer3Update 加载 69/70，默认 (4, 12)，放电时偶发 (10, 12)）
+#   missile   BG_MISSILE_FACTORY_81/82（Layer4Update 加载，Layer4Draw 用 TGT1_BG2）：(8, 12)
+# 注：ice_base / weil_labo / area_x2 / twilight_desert / spacecraft / resistance_base / energy_facility 等
+#     的半透明层是 chunk 实时拼的（或渐变动画），对应的不是我们导出的 gBgMapOffsets 地图，不设静态 alpha。
+STAGE_BG_ALPHA = {
+    45: 4 / 16, 46: 4 / 16,
+    67: 4 / 16, 68: 4 / 16, 69: 4 / 16, 70: 4 / 16,
+    81: 8 / 16, 82: 8 / 16,
+}
+
+
+# 关卡全图（地形层，chunk 拼接）：数据来自 gStageTileDatas（0x0863C578，18 项 x 3 个相对指针：
+#   metatile / attrs / chunks，都相对本项首地址）+ 各 stage 的 ChunkMap1（[stride, nullID, w, h] +
+#   stride*h 个 chunk id，行之间可能有 pad：stride 可以 > w，如冰基地 64/48）
+#   与 tilesetOffset（[strideShift, mask, w, h] + 每个 chunk 1 字节 = tileset[0]<<4 | tileset[1]）。
+#   每 chunk = 15x10 个 metatile（16x16px）= 240x160px；每个 metatile = 2x2 个 GBA tile 项。
+#   游戏内（world.c）：
+#     * UpdateStageTileset 只在 chunk 坐标落在 tilesetOffset 的 w×h 内时更新图块集，表外沿用上一个
+#       （静态图按同列向上一行近似；ocean 11 行表只有 8 行、old_residential 18 行表只有 10 行等）。
+#     * nullID 的 chunk 不是空：LoadTerrainLayerAllChunks 用 chunks[nullID][0] 这一个 metatile 铺满整块。
+#     * 两个 tileset 同时载入：tile<512 用 tileset[0]（高 4 位），tile>=512 用 tileset[1]（低 4 位）。
+#     * stage0 (ST_NONE) 的 gStageTileDatas[0] 只有 4 个 metatile / 1 个 chunk，是占位数据，不导出。
+STAGE_MAP_TABLE = 0x63C578
+STAGE_MAPS = [
+    # (name, tileset_key, chunkmap1_addr, tilesetOffset_addr)
+    ('stage0', 'snow', 0x833A358, 0x833A514),
+    ('spacecraft', 'snow', 0x833A7A8, 0x833AC94),
+    ('volcano', 'volcano', 0x833B68C, 0x833B890),
+    ('ocean', 'waterside', 0x833C004, 0x833C6D0),
+    ('repair_factory', 'factory', 0x833CDF4, 0x833D1C0),
+    ('old_residential', 'ruin', 0x833D694, 0x833DB60),
+    ('missile_factory', 'missile', 0x833E1CC, 0x833E718),
+    ('twilight_desert', 'desert', 0x833EE94, 0x833F320),
+    ('anatre_forest', 'forest', 0x833F890, 0x833FCDC),
+    ('ice_base', 'antarctic', 0x83402F4, 0x8340900),
+    ('area_x2', 'area_x2', 0x8340FF0, 0x83416BC),
+    ('energy_facility', 'plant', 0x8341E6C, 0x83422F8),
+    ('snowy_plains', 'snow', 0x83428B8, 0x83432C4),
+    ('sunken_library', 'waterside', 0x8343FC8, 0x8344334),
+    ('giant_elevator', 'elevator', 0x834479C, 0x8344FE8),
+    ('sub_arcadia', 'sub_arcadia', 0x8345904, 0x8346150),
+    ('weil_labo', 'weil_labo', 0x8346AB0, 0x8346E9C),
+    ('resistance_base', 'resistance_base', 0x834737C, 0x8347628),
+]
+
+
+def export_stage_maps(rom, out_dir, log=print):
+    """关卡地形全图（chunk 拼成，按 tilesetOffset 逐 chunk 选图块集）。
+
+    对照反编译（src/world.c）修正：
+      * ChunkMap1 每行有 pad，chunk id 用 cy*stride+cx 取（stride 可 > width）。
+      * tilesetOffset 只在 w×h 内有效；表外的 chunk 游戏里沿用上一个图块集，
+        这里按同列向上一行（表内最后一行）取。
+      * nullID 的 chunk 是整块铺满 chunks[nullID][0] 这一个 metatile（不总是透明）。
+      * chunk id 0 是真实块（之前和 nullID 一起被跳过了）。
+      * stage0 (ST_NONE) 的 gStageTileDatas[0] 只有 4 个 metatile / 1 个 chunk，占位数据，不导出。
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    made = 0
+    for sid, (name, tkey, cm, to) in enumerate(STAGE_MAPS):
+        if name == 'stage0':
+            continue
+        base = STAGE_MAP_TABLE + sid * 12
+        tiles_addr = base + rom.u32(base)
+        attrs_addr = base + rom.u32(base + 4)
+        chunks_addr = base + rom.u32(base + 8)
+        nmeta = (attrs_addr - tiles_addr) // 8 if attrs_addr > tiles_addr else 0
+        if nmeta <= 0:
+            nmeta = 1 << 16
+        cm -= 0x08000000
+        to -= 0x08000000
+        if cm + 4 > rom.n or to + 4 > rom.n:
+            continue
+        stride, null_id, w, h = rom.data[cm], rom.data[cm + 1], rom.data[cm + 2], rom.data[cm + 3]
+        if not (1 <= w <= 128 and 1 <= h <= 64 and w <= stride <= 128):
+            continue
+        if cm + 4 + stride * h > rom.n:
+            continue
+        ids = rom.data[cm + 4: cm + 4 + stride * h]
+        gfx = [_stage_gfx(rom, a) for a in (dict(STAGE_TILESET_ADDRS).get(tkey) or [])]
+        tshift, tw, th = rom.data[to], rom.data[to + 2], rom.data[to + 3]
+        if not (1 <= tw <= 128 and 1 <= th <= 64):
+            tshift, tw, th = 0, 1, 1
+        null_pos = chunks_addr + null_id * 300
+        null_mid = rom.u16(null_pos) if null_pos + 2 <= rom.n else -1
+        W, H = w * 240, h * 160
+        img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        px = img.load()
+        pal_cache = {}
+        for cy in range(h):
+            tcy = cy if cy < th else th - 1
+            for cx in range(w):
+                cid = ids[cy * stride + cx]
+                tcx = cx if cx < tw else tw - 1
+                ti = to + 4 + (tcy << tshift) + tcx
+                if ti >= rom.n:
+                    continue
+                pair = rom.data[ti]
+                A = gfx[pair >> 4] if (pair >> 4) < len(gfx) else None
+                B = gfx[pair & 0xF] if (pair & 0xF) < len(gfx) else None
+                if A is None and B is None:
+                    continue
+                full = pal_cache.get(pair)
+                if full is None:
+                    full = [(0, 0, 0, 0)] * 256
+                    for g in (A, B):
+                        if not g or not g['pal']:
+                            continue
+                        b0 = g['dst'] * 16
+                        for i, c in enumerate(g['pal']):
+                            if b0 + i < 256:
+                                full[b0 + i] = (c[0], c[1], c[2], 255)
+                    pal_cache[pair] = full
+                is_null = cid == null_id
+                if is_null:
+                    co = 0
+                else:
+                    co = chunks_addr + cid * 300
+                    if co + 300 > rom.n:
+                        continue
+                bx0, by0 = cx * 240, cy * 160
+                for mi in range(150):
+                    mid = null_mid if is_null else rom.u16(co + mi * 2)
+                    if mid < 0 or mid >= nmeta:
+                        continue
+                    mo = tiles_addr + mid * 8
+                    if mo + 8 > rom.n:
+                        continue
+                    mx, my = bx0 + (mi % 15) * 16, by0 + (mi // 15) * 16
+                    for k in range(4):
+                        ent = rom.u16(mo + k * 2)
+                        tile = ent & 0x3FF
+                        hf = (ent >> 10) & 1
+                        vf = (ent >> 11) & 1
+                        bank = ((ent >> 12) & 0xF) * 16
+                        g = A if tile < 512 else B
+                        lt = tile if tile < 512 else tile - 512
+                        if g is None or lt * 32 + 32 > len(g['tiles']):
+                            continue
+                        o = lt * 32
+                        tx = mx + (k % 2) * 8
+                        ty = my + (k // 2) * 8
+                        for yy in range(8):
+                            for xx in range(8):
+                                b = g['tiles'][o + yy * 4 + xx // 2]
+                                v = (b & 0xF) if xx % 2 == 0 else (b >> 4)
+                                if not v:
+                                    continue
+                                c = full[bank + v]
+                                if not c[3]:
+                                    continue
+                                px[tx + (7 - xx if hf else xx), ty + (7 - yy if vf else yy)] = c
+        img.save(os.path.join(out_dir, '%02d_%s.png' % (sid, name)))
+        made += 1
+    log('  stage maps: %d' % made)
+    return made
+
+
 def export_stage_bg(rom, out_dir, log=print):
     """舞台背景层（43~98 / 106~108）。每张是 32×32 或小块的 tilemap，
     游戏里按 layer/相机拼到 512×256 的 BG 上并滚动/循环。"""
@@ -1912,6 +2266,9 @@ def export_stage_bg(rom, out_dir, log=print):
             img = None
         if img is None:
             continue
+        if k in STAGE_BG_ALPHA:
+            a = img.getchannel('A').point(lambda v: int(round(v * STAGE_BG_ALPHA[k])))
+            img.putalpha(a)
         name = STAGE_BG_NAMES.get(k, 'BG_%d' % k)
         img.save(os.path.join(out_dir, '%03d_%s.png' % (k, name)))
         made += 1
@@ -2268,7 +2625,7 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             index_lines.append('%s  = same as %s (skipped)' % (label, seen[sig]))
             continue
         seen[sig] = label
-        sdir = os.path.join(base, safe_name(label))
+        sdir = os.path.join(base, 'sprites', safe_name(label))
         if idx in CHARA_PANIM:
             _pid, _phase = CHARA_PANIM[idx]
             made = export_panim_sequence(rom, gfx, anims, metas, default_pal, sdir, _pid, _phase, log=log)
@@ -2305,7 +2662,7 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
                                                               ' x%d套' % len(pal_variants) if is_weapon and len(pal_variants) > 1 else '', made))
 
     try:
-        export_object_sets(rom, os.path.join(base, 'object_frames'), default_pal,
+        export_object_sets(rom, os.path.join(base, 'objects'), default_pal,
                            do_sheets=False, log=log)
     except Exception as _e:
         log('object frames failed: %s' % _e)
@@ -2315,14 +2672,17 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             log('exporting bg maps / msgbox / dialog ...')
             export_color_table(rom, DIALOG_TABLE, os.path.join(base, 'dialog'),
                                default_pal, LABELS_DIALOG, log=log)
-            nmaps, covered = export_bg_maps(rom, os.path.join(base, 'bg_map'), log=log)
-            export_bg_parts(rom, os.path.join(base, 'bg_parts'), covered, default_pal, log=log)
-            export_stage_tilesets(rom, os.path.join(base, 'stage_tilesets'), log=log)
-            export_stage_bg(rom, os.path.join(base, 'stage_bg'), log=log)
+            nmaps, covered = export_bg_maps(rom, os.path.join(base, 'bg', 'bg_map'), log=log)
+            export_bg_parts(rom, os.path.join(base, 'bg', 'bg_parts'), covered, default_pal, log=log)
+            export_stage_tilesets(rom, os.path.join(base, 'bg', 'stage_tilesets'), log=log)
+            export_stage_bg(rom, os.path.join(base, 'bg', 'stage_bg'), log=log)
+            export_stage_maps(rom, os.path.join(base, 'bg', 'stage_maps'), log=log)
+            export_stage_anims(rom, os.path.join(base, 'bg', 'stage_anim'), log=log)
             export_fonts(rom, os.path.join(base, 'font'), log=log)
-            export_zero3d(rom, os.path.join(base, 'zero3d'), log=log)
+            export_zero3d(rom, os.path.join(base, 'bg', 'zero3d'), log=log)
             export_msgboxes(rom, os.path.join(base, 'dialog'), default_pal,
                             LABELS_DIALOG, log=log)
+            export_cyberelf_mugshots(rom, os.path.join(base, 'cyberelf'), default_pal, log=log)
         except Exception as _e:
             log('table export failed: %s' % _e)
 
