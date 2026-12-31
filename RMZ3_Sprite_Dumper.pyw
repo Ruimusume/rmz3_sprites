@@ -2248,10 +2248,10 @@ STAGE_BG_PAIR = {
 }
 
 
-def compose_stage_map(rom, map_index, stage):
+def compose_stage_map(rom, map_index, stage, pal_fix=None):
     """舞台背景层：tilemap 的图块来自该场景的图块集（tile<512 用 tileset[0]，
     >=512 用 tileset[1]）。同一个场景有多套图块集，按“图块号能放下 + 调色板 bank
-    能覆盖”挑最合适的一套。"""
+    能覆盖”挑最合适的一套。pal_fix(pal, dst) -> pal 用于叠调色板动画帧。"""
     e = BG_MAP_TABLE + map_index * 4
     if e + 4 > rom.n:
         return None
@@ -2264,6 +2264,10 @@ def compose_stage_map(rom, map_index, stage):
     d = t + 8
     addrs = dict(STAGE_TILESET_ADDRS).get(stage) or []
     gfx = [_stage_gfx(rom, a) for a in addrs]
+    if pal_fix:
+        for g in gfx:
+            if g and g.get('pal'):
+                g['pal'] = pal_fix(g['pal'], g.get('dst', 0))
     ents = [rom.u16(d + i * 2) for i in range(w * h)]
     if map_index in STAGE_BG_PAIR:
         ia, ib = STAGE_BG_PAIR[map_index]
@@ -3025,7 +3029,26 @@ STAGE_STRICT_FIT = {'snowy_plains'}
 # 这些 stage 的视差层（bgFns 改 scrollRate/scrollOffset，但 DRAW 仍是 MapLayer_DrawGeneral）
 # 按 chunk 坐标画进关卡全图（不还原视差位移）：
 #   missile_factory  背景层 bgFns 2/3/10 就是厂房里的橙色格栅背景、导弹本体和屋顶，不画会露底
-STAGE_PARA_DRAW = {'missile_factory'}
+STAGE_PARA_DRAW = set()
+# 这些 stage 的地形层不能用「chunk 逐块渲染」：游戏里 Init 的 ShiftTiles 复制的是 metatile id（tilemap 层），
+# 同一批 chunk id 落到目标位置后要用目标 chunk 的 tileset pair 上色（直接贴渲染后的像素会把 pair 搞错）。
+# 改为：先铺 metatile tilemap → 做 Shift → 再按 metatile 所在 chunk 的 pair 渲染；其它层（视差/特效 chunkmap）不画进全图。
+STAGE_TILEMAP_RENDER = {'missile_factory'}
+# 这些 stage 不拼成一张图，按游戏的三层（terrain / layer1 / layer2 的 chunkmap）各自输出一张：
+#   missile_factory：layer1/layer2 在游戏里是视差层（Layer2/3/4/5/7/10 各自改 scroll / 栅格），
+#   与地形 1:1 拼在一起会错位（如右上残骸房 7D/7E 的背景和 4E/4F 前景），所以分开出。
+#   文件名：<NN>_<stage>_terrain.png / _layer1.png / _layer2.png
+STAGE_SPLIT_LAYERS = {'missile_factory'}
+# 被 ShiftTiles 当「模板」存的区块：这些 chunk 的 id 本来是给目标位置的 tileset 画的（Init 会把它们复制下去，
+# 原地永远不会被镜头看到），按原地 tilesetOffset pair 渲染会得到别的 tileset 的乱码图块。
+# 指定 (x0, y0, x1, y1, pair) 按目标位置的 pair 上色 → 和底部大厅一样的正常画面。
+#   missile_factory：
+#     行 1..3 × 列 17..25（0x51..0x53 / 0x61..0x63 / 0x47..0x4D）= Init 的 ShiftTiles(255,100,{255,20,135,20}) 模板
+#     行 5..7 × 列 17..25（0x27..0x28 / 0x37..0x38 / 0x47..0x48 等）= 掉落事件的 ShiftTiles(255,90,{255,50,135,30}) 模板
+#   两块都是底部大厅（行 9..11）的模板，底部大厅用 pair 0x34（tileset0=ts3, tileset1=ts4）→ 按 0x34 上色。
+STAGE_TILEMAP_PAIR_FIX = {
+    'missile_factory': [(17, 1, 25, 4, 0x34), (17, 5, 26, 8, 0x34)],
+}
 
 
 # 裁掉游戏里用不到的区域（单位 chunk；最终画布 = (x0, y0, x1, y1) 这块）：
@@ -3366,6 +3389,109 @@ def _stage_track_zero_rects(rom, cm, part):
     return rects
 
 
+def _stage_terrain_tilemap(rom, tiles_addr, chunks_addr, nmeta, gfx, to, tshift, tw, th, cm, null_mid, shifts, pair_fix=None):
+    """按 metatile tilemap 渲染地形层（用 STAGE_TILEMAP_RENDER 的 stage）：
+    1) 铺 ChunkMap1（null 块填 null 块第一个 metatile id）
+    2) 按 shifts 做 TileShift（复制 metatile id，不是像素）
+    3) 每个 metatile 所在 chunk 的 tilesetOffset pair 上色（tile<512 → tileset[0]，≥512 → tileset[1]）"""
+    cm -= 0x08000000
+    stride, null_id, w, h = rom.data[cm], rom.data[cm + 1], rom.data[cm + 2], rom.data[cm + 3]
+    ids = rom.data[cm + 4: cm + 4 + stride * h]
+    TW, TH = w * 15, h * 10
+    tm = np.full((TH, TW), null_mid, dtype=np.int32)
+    for cy in range(h):
+        for cx in range(w):
+            cid = ids[cy * stride + cx]
+            if cid == null_id:
+                continue
+            co = chunks_addr + cid * 300
+            for mi in range(150):
+                tm[cy * 10 + mi // 15, cx * 15 + (mi % 15)] = rom.u16(co + mi * 2)
+    for dx, dy, sx, sy, sw, sh in shifts:
+        tm[dy:dy + sh, dx:dx + sw] = tm[sy:sy + sh, sx:sx + sw].copy()
+    H, W = TH * 16, TW * 16
+    canvas = np.zeros((H, W), dtype=np.uint32)
+    pal_cache = {}
+    meta_cache = {}
+
+    def pair_at(cx, cy):
+        ci = min(max(cx, 0), tw - 1)
+        cj = min(max(cy, 0), th - 1)
+        p = rom.data[to + 4 + (cj << tshift) + ci]
+        if pair_fix:
+            for x0, y0, x1, y1, fp in pair_fix:
+                if x0 <= cx < x1 and y0 <= cy < y1:
+                    p = fp
+                    break
+        return p
+
+    def full_pal(pair):
+        full = pal_cache.get(pair)
+        if full is not None:
+            return full
+        A = gfx[pair >> 4] if (pair >> 4) < len(gfx) else None
+        B = gfx[pair & 0xF] if (pair & 0xF) < len(gfx) else None
+        full = np.zeros(256, dtype=np.uint32)
+        for g in (A, B):
+            if not g or not g.get('pal'):
+                continue
+            b0 = g['dst'] * 16
+            for i, c in enumerate(g['pal']):
+                if b0 + i < 256:
+                    full[b0 + i] = c[0] | (c[1] << 8) | (c[2] << 16) | 0xFF000000
+        pal_cache[pair] = full
+        return full
+
+    for ty in range(TH):
+        cy = ty // 10
+        for tx in range(TW):
+            cx = tx // 15
+            pair = pair_at(cx, cy)
+            mid = int(tm[ty, tx])
+            key = (pair, mid)
+            ent = meta_cache.get(key)
+            if ent is None:
+                A = gfx[pair >> 4] if (pair >> 4) < len(gfx) else None
+                B = gfx[pair & 0xF] if (pair & 0xF) < len(gfx) else None
+                full = full_pal(pair)
+                arr = np.zeros((16, 16), dtype=np.uint32)
+                msk = np.zeros((16, 16), dtype=bool)
+                mo = tiles_addr + mid * 8
+                if 0 <= mid < nmeta and mo + 8 <= rom.n:
+                    for k in range(4):
+                        e = rom.u16(mo + k * 2)
+                        tile = e & 0x3FF
+                        hf = (e >> 10) & 1
+                        vf = (e >> 11) & 1
+                        bank = ((e >> 12) & 0xF) * 16
+                        g = A if tile < 512 else B
+                        lt = tile if tile < 512 else tile - 512
+                        if g is None or g.get('nib') is None or lt >= g['nib'].shape[0]:
+                            continue
+                        nib = g['nib'][lt]
+                        if hf:
+                            nib = nib[:, ::-1]
+                        if vf:
+                            nib = nib[::-1, :]
+                        col = full[bank + nib]
+                        mk = (nib != 0) & ((col >> 24) != 0)
+                        sub = arr[k // 2 * 8:k // 2 * 8 + 8, (k % 2) * 8:(k % 2) * 8 + 8]
+                        mk2 = msk[k // 2 * 8:k // 2 * 8 + 8, (k % 2) * 8:(k % 2) * 8 + 8]
+                        np.copyto(sub, col, where=mk)
+                        np.copyto(mk2, True, where=mk)
+                ent = (arr, msk)
+                meta_cache[key] = ent
+            a, mk = ent
+            dst = canvas[ty * 16:ty * 16 + 16, tx * 16:tx * 16 + 16]
+            np.copyto(dst, a, where=mk)
+    rgba = np.empty((H, W, 4), dtype=np.uint8)
+    rgba[..., 0] = canvas & 0xFF
+    rgba[..., 1] = (canvas >> 8) & 0xFF
+    rgba[..., 2] = (canvas >> 16) & 0xFF
+    rgba[..., 3] = canvas >> 24
+    return Image.fromarray(rgba, 'RGBA')
+
+
 def export_stage_maps(rom, out_dir, log=print, only=None):
     """关卡全图：把 terrain（ChunkMap1）、layer1（ChunkMap2）、layer2（ChunkMap3）三层
     chunk map 按游戏的 BG 优先级合成到同一张图（画顺序：prio 从大到小，同 prio 时 BG 号大的在后）。
@@ -3426,7 +3552,7 @@ def export_stage_maps(rom, out_dir, log=print, only=None):
         np0 = chunks_addr + n0 * 300
         if np0 + 2 <= rom.n:
             null_mid = rom.u16(np0)
-        draw_set = set(gen) if name in STAGE_PARA_DRAW else set(gen) - set(para)
+        draw_set = set(gen) if (name in STAGE_PARA_DRAW or name in STAGE_TILEMAP_RENDER) else set(gen) - set(para)
         beh = None
         ba = beh_addr - 0x08000000
         if 0 <= ba < rom.n - 8:
@@ -3462,7 +3588,16 @@ def export_stage_maps(rom, out_dir, log=print, only=None):
                     im = shifted
                 return im
 
-            for li, cm in enumerate(cms):
+            if name in STAGE_TILEMAP_RENDER:
+                im = _stage_terrain_tilemap(rom, tiles_addr, chunks_addr, nmeta, gfx, to, tshift, tw, th,
+                                            cms[0], null_mid, STAGE_INIT_SHIFTS.get(name, []),
+                                            STAGE_TILEMAP_PAIR_FIX.get(name))
+                if im is not None:
+                    if im.size[0] > W or im.size[1] > H:
+                        im = im.crop((0, 0, min(im.size[0], W), min(im.size[1], H)))
+                    layers.append((prios[0], 0, im))
+
+            for li, cm in ([(1, cms[1]), (2, cms[2])] if name in STAGE_TILEMAP_RENDER else enumerate(cms)):
                 split = STAGE_LAYER_PRIO_SPLIT.get(name, {}).get(li)
                 if split:
                     # 该层不同 nibble 的格子游戏里优先度不同（LayerNUpdate 里改 BGCNT_PRIORITY）→ 分组渲染、各自给 prio
@@ -3489,6 +3624,13 @@ def export_stage_maps(rom, out_dir, log=print, only=None):
                 part_out.append(None)
                 continue
             layers.sort(key=lambda t: (t[0], t[1]), reverse=True)
+            if name in STAGE_SPLIT_LAYERS:
+                for pr, li, im in layers:
+                    fn = '%02d_%s_%s.png' % (sid, name, ('terrain', 'layer1', 'layer2')[li])
+                    im.save(os.path.join(out_dir, fn))
+                    made += 1
+                part_out.append(None)
+                continue
             out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
             for _, _, im in layers:
                 out.alpha_composite(im, (0, 0))
@@ -3697,20 +3839,19 @@ def export_volcano_parallax_anims(rom, out_dir, log=print):
     return made
 
 
-def export_stage_parallax(rom, out_dir, log=print):
+def export_stage_parallax(rom, bg_dir, anim_dir, log=print):
     """各 stage 的视差层（bgFns ∈ gen∩para：UPDATE 改 scrollRate/scrollOffset，DRAW 仍是 DrawGeneral 的 chunk map）。
-    这些格子不进关卡全图（missile_factory 除外），也不在 stage_bg 的 BG tilemap / stage_anim 里，
-    直接放到 stage_bg/ 下（不再套 stage_parallax 子层）：
-      volcano/   火山外侧远景（ChunkMap2）：volcano_bg_1_seabase.png + 4 段动画分帧目录
-      <stage>/   其他 stage：<stage>_L1.png / <stage>_L2.png（bbox 裁好的静态层）
+    这些格子不进关卡全图（missile_factory 除外），也不在 stage_bg 的 BG tilemap / stage_anim 里：
+      bg_dir    静态的：volcano_bg_1_seabase.png、其他 stage 的 <stage>_L1.png / <stage>_L2.png（bbox 裁好），
+                直接放 stage_bg/ 根下，不套子文件夹
+      anim_dir  含 ANIM_* 图块的 4 段火山视差动画分帧（volcano_crater_eruption/ 等）→ 放 stage_anim/ 下
     注：部分格子含 ANIM_* 图块（ice_base 管线 / old_residential 蘑菇 / ocean 水族箱·螺旋桨 / repair_factory
     ANIM_FACTORY92），目前先按基础图块静态导出。"""
-    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(bg_dir, exist_ok=True)
+    os.makedirs(anim_dir, exist_ok=True)
     made = 0
-    vdir = os.path.join(out_dir, 'volcano')
-    os.makedirs(vdir, exist_ok=True)
-    made += export_volcano_parallax_bg(rom, vdir, log=log)
-    made += export_volcano_parallax_anims(rom, vdir, log=log)
+    made += export_volcano_parallax_bg(rom, bg_dir, log=log)
+    made += export_volcano_parallax_anims(rom, anim_dir, log=log)
     for sid, (name, tkey, cms, to, prios, beh_addr, gen, para) in enumerate(STAGE_MAPS):
         if name in ('stage0', 'volcano', 'missile_factory'):
             continue
@@ -3732,7 +3873,6 @@ def export_stage_parallax(rom, out_dir, log=print):
         beh = (ba, rom.u16(ba), rom.u16(ba + 4), rom.u16(ba + 6))
         cm0 = cms[0] - 0x08000000
         null_mid = rom.u16(chunks_addr + rom.data[cm0 + 1] * 300)
-        sdir = os.path.join(out_dir, name)
         for li in (1, 2):
             im = _stage_layer_image(rom, tiles_addr, chunks_addr, nmeta, gfx, to, tshift, tw, th,
                                     cms[li], False, null_mid, {}, {},
@@ -3742,10 +3882,227 @@ def export_stage_parallax(rom, out_dir, log=print):
             bb = im.getchannel('A').getbbox()
             if not bb:
                 continue
-            os.makedirs(sdir, exist_ok=True)
-            im.crop(bb).save(os.path.join(sdir, '%s_L%d.png' % (name, li)))
+            im.crop(bb).save(os.path.join(bg_dir, '%s_L%d.png' % (name, li)))
             made += 1
     log('  stage parallax: %d' % made)
+    return made
+
+
+# ---- 滚动/扫描线滚动类背景的“帧”（没有离散 ROM 帧，按游戏里的每帧位移生成） ----
+#   076 BG_WEIL_LABO_76：WeilLabo_Layer7Update（OMEGA1_DEFEATED 后）每帧 SHADOW_BGVOFS += 4，
+#       256×256 的 32×32 tilemap 循环 → 64 帧一循环（每帧内容上移 4px）
+#   040 BG_SPACECRAFT_OUTSIDE_40：Spacecraft_Layer2Update 每帧 frameCounter++；
+#       Spacecraft_Layer2Draw 用 raster DMA 逐扫描线设 BG3HOFS/HOFS：下面 3 带是相机视差的斜线，
+#       上面 5 条云带 x = (frameCounter >> 1..5) + (view.x >> 2..6) → 云带以 1/2..1/32 px/帧向右漂。
+#       取 viewport (0, 1600)（序章雪坡上的相机 y）、frameCounter 步进 16（最快云带 8px/帧）→ 32 帧
+SCROLL_ANIM_DEFS = {
+    'weil_labo_76_scroll': (76, 'weil_labo', 64,
+                            {'kind': 'vscroll', 'step': 4}),
+    'spacecraft_outside_clouds': (40, 'snow', 32,
+                                  {'kind': 'raster', 'fc_step': 16, 'vx': 0, 'vy': 1600}),
+}
+
+
+def _spacecraft_outside_raster(vx, vy, fc):
+    """照 decomp 的 Spacecraft_Layer2Draw 生成 160 条扫描线的 u32 值 (vofs << 16) | hofs。"""
+    buf = [0] * 160
+    i = 159
+    x = vx >> 1
+    y = ((vy - 1440) >> 3) + 19
+    while i >= 0 and y + i > 128:
+        buf[i] = (y << 16) | (x & 0xFFFF); i -= 1
+    x = vx >> 2
+    y = ((vy - 1440) >> 4) + 28
+    while i >= 0 and y + i > 128:
+        buf[i] = ((128 - i) << 16); i -= 1
+    while i >= 0 and y + i > 119:
+        buf[i] = (y << 16) | (x & 0xFFFF); i -= 1
+    x = vx >> 3
+    y = ((vy - 1440) >> 5) + 32
+    while i >= 0 and y + i > 119:
+        buf[i] = ((119 - i) << 16); i -= 1
+    while i >= 0 and y + i > 112:
+        buf[i] = (y << 16) | (x & 0xFFFF); i -= 1
+    end = i
+    x = (fc >> 1) + (vx >> 2)
+    y = ((vy - 1280) >> 4) + 24
+    i = 0
+    while i <= end and y + i < 39:
+        buf[i] = (y << 16) | (x & 0xFFFF); i += 1
+    x = (fc >> 2) + (vx >> 3)
+    y = ((vy - 1280) >> 5) + 24
+    while i <= end and y + i < 39:
+        buf[i] = ((39 - i) << 16) | (x & 0xFFFF); i += 1
+    while i <= end and y + i < 53:
+        buf[i] = (y << 16) | (x & 0xFFFF); i += 1
+    x = (fc >> 3) + (vx >> 4)
+    y = ((vy - 1280) >> 6) + 24
+    while i <= end and y + i < 53:
+        buf[i] = ((53 - i) << 16) | (x & 0xFFFF); i += 1
+    while i <= end and y + i < 64:
+        buf[i] = (y << 16) | (x & 0xFFFF); i += 1
+    x = (fc >> 4) + (vx >> 5)
+    y = ((vy - 1280) >> 7) + 24
+    while i <= end and y + i < 64:
+        buf[i] = ((64 - i) << 16) | (x & 0xFFFF); i += 1
+    while i <= end and y + i < 72:
+        buf[i] = (y << 16) | (x & 0xFFFF); i += 1
+    x = (fc >> 5) + (vx >> 6)
+    y = ((vy - 1280) >> 8) + 24
+    while i <= end and y + i < 72:
+        buf[i] = ((72 - i) << 16) | (x & 0xFFFF); i += 1
+    while i <= end and y + i < 84:
+        buf[i] = (y << 16) | (x & 0xFFFF); i += 1
+    while i <= end:
+        buf[i] = ((114 - i) << 16); i += 1
+    return buf
+
+
+def export_scroll_bg_anims(rom, anim_dir, log=print):
+    """滚动类背景动画（见 SCROLL_ANIM_DEFS）的帧输出到 stage_anim/<名>/frame_XX.png。"""
+    os.makedirs(anim_dir, exist_ok=True)
+    made = 0
+    for name, (bgidx, tkey, nframes, opt) in SCROLL_ANIM_DEFS.items():
+        im = compose_stage_map(rom, bgidx, tkey)
+        if im is None:
+            continue
+        a = np.array(im.convert('RGBA'))
+        H, W = a.shape[:2]
+        d = os.path.join(anim_dir, name)
+        os.makedirs(d, exist_ok=True)
+        if opt.get('kind') == 'vscroll':
+            # SHADOW_BGVOFS += step 每帧 → 屏幕第 y 行显示源图 (y + vofs) 行 → 内容向上移
+            for i in range(nframes):
+                off = (opt.get('step', 4) * i) % H
+                out = np.roll(a, -off, axis=0)
+                Image.fromarray(out, 'RGBA').save(os.path.join(d, 'frame_%02d.png' % i))
+                made += 1
+        elif opt.get('kind') == 'raster':
+            # 240×160 屏窗口：每扫描线按 (hofs, vofs) 采样 256×256 的 tilemap（mod 256）
+            vx, vy = opt.get('vx', 0), opt.get('vy', 1600)
+            fc_step = opt.get('fc_step', 16)
+            xs0 = np.arange(240)
+            rows = np.arange(160)[:, None]
+            for i in range(nframes):
+                buf = _spacecraft_outside_raster(vx, vy, i * fc_step)
+                hofs = np.array([v & 0xFFFF for v in buf])[:, None]
+                vofs = np.array([(v >> 16) & 0xFFFF for v in buf])[:, None]
+                sy = (rows + vofs) % H
+                sx = (xs0[None, :] + hofs) % W
+                out = a[sy % H, sx % W]
+                Image.fromarray(out, 'RGBA').save(os.path.join(d, 'frame_%02d.png' % i))
+                made += 1
+    log('  scroll bg anims: %d' % made)
+    return made
+
+
+# ---- 调色板动画类的背景帧（背景本身是静态 tilemap，PANIM 改 palette bank 颜色） ----
+#   sunken_library：
+#     67（水面，全 bank 8） PANIM_150（7 帧，索引 0x83..0x89 旋转）；按 stage_bg 的 067 同样叠
+#     半透明（STAGE_BG_ALPHA[67] = 4/16，Layer2Update 的 BLDALPHA (4,12)）
+PAL_BG_ANIMS = [
+    ('sunken_library_67_water', 67, 'waterside', 150),
+]
+
+
+def export_pal_bg_anims(rom, anim_dir, log=print):
+    made = 0
+    for name, bgidx, tkey, pid in PAL_BG_ANIMS:
+        p = panim_load(rom, pid)
+        if not p or not p.get('colors'):
+            continue
+        d = os.path.join(anim_dir, name)
+        os.makedirs(d, exist_ok=True)
+        lo = p['start_raw']
+        for fi, cols in enumerate(p['colors']):
+            def pal_fix(pal, dst, cols=cols, lo=lo):
+                out = list(pal)
+                b0 = dst * 16
+                for k, c in enumerate(cols):
+                    j = lo + k - b0
+                    if 0 <= j < len(out):
+                        out[j] = _u16_rgba(c)
+                return out
+            im = compose_stage_map(rom, bgidx, tkey, pal_fix=pal_fix)
+            if im is None:
+                continue
+            if bgidx in STAGE_BG_ALPHA:
+                a = im.getchannel('A').point(lambda v: int(round(v * STAGE_BG_ALPHA[bgidx])))
+                im.putalpha(a)
+            im.save(os.path.join(d, 'frame_%02d.png' % fi))
+            made += 1
+    log('  palette bg anims: %d' % made)
+    return made
+
+
+# ---- sunken_library：柱子灯单独抠出 ----
+# 柱子灯：地图图块 bank5 色 11..15（0x5b..0x5f），PANIM_148（2 帧脚本 2/2 tick：亮暖 (205,156,148)..(222,222,222)
+#   ↔ 暗 (164,123,106)..(180,180,180)），16×40 图块（2×5 tile），全图 10 处像素完全相同 → 只导出一份
+SUNKEN_PILLAR_LAMP_BOX = (368, 384, 384, 424)
+def _sunken_stage_map(rom, pals=None):
+    """sunken_library 关卡全图（7680×1440 RGBA，合成流水同 stage_maps）。
+    pals: [(panim, 帧号)] 叠到 tileset 调色板上（柱子灯用），None = 静态。"""
+    sid = [i for i, r in enumerate(STAGE_MAPS) if r[0] == 'sunken_library'][0]
+    name, tkey, cms, to, prios, beh_addr, gen, para = STAGE_MAPS[sid]
+    base = STAGE_MAP_TABLE + sid * 12
+    tiles_addr = base + rom.u32(base)
+    attrs_addr = base + rom.u32(base + 4)
+    chunks_addr = base + rom.u32(base + 8)
+    nmeta = (attrs_addr - tiles_addr) // 8
+    addrs = dict(STAGE_TILESET_ADDRS).get(tkey) or []
+    to2 = to - 0x08000000
+    tshift, tw, th = rom.data[to2], rom.data[to2 + 2], rom.data[to2 + 3]
+    ba = beh_addr - 0x08000000
+    beh = (ba, rom.u16(ba), rom.u16(ba + 4), rom.u16(ba + 6))
+    cm0 = cms[0] - 0x08000000
+    W, H = rom.data[cm0 + 2] * 240, rom.data[cm0 + 3] * 160
+    null_mid = rom.u16(chunks_addr + rom.data[cm0 + 1] * 300)
+    draw_set = set(gen) - set(para)
+    gs = [_stage_gfx(rom, a) for a in addrs]
+    for g in gs:
+        if g is None:
+            continue
+        if pals and g.get('pal'):
+            pal = list(g['pal'])
+            d0 = g.get('dst', 0)
+            for p, fi in pals:
+                lo = p['start_raw']
+                for k, c in enumerate(p['colors'][fi]):
+                    j = lo + k - d0 * 16
+                    if 0 <= j < len(pal):
+                        pal[j] = _u16_rgba(c)
+            g['pal'] = pal
+        g['nib'] = _nibble_tiles(g) if g.get('bpp', 4) == 4 and len(g['tiles']) >= 32 else None
+    layers = []
+    for li, cm in enumerate(cms):
+        im = _stage_layer_image(rom, tiles_addr, chunks_addr, nmeta, gs, to2, tshift, tw, th,
+                                cm, li == 0, null_mid, {}, {},
+                                beh=beh, layer_idx=li, draw_set=draw_set, strict_fit=False)
+        if im is None:
+            continue
+        if im.size[0] > W or im.size[1] > H:
+            im = im.crop((0, 0, min(im.size[0], W), min(im.size[1], H)))
+        layers.append((prios[li], li, im))
+    layers.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    for _, _, im in layers:
+        out.alpha_composite(im, (0, 0))
+    return out
+
+
+def export_sunken_pillar_lamp(rom, anim_dir, log=print):
+    """柱子灯单独抠出：16×40，PANIM_148 亮/暗 2 帧 → stage_anim/sunken_library_pillar_lamp/frame_00..01.png"""
+    p148 = panim_load(rom, 148)
+    if not p148:
+        return 0
+    d = os.path.join(anim_dir, 'sunken_library_pillar_lamp')
+    os.makedirs(d, exist_ok=True)
+    made = 0
+    for i in (0, 1):
+        im = _sunken_stage_map(rom, [(p148, i)])
+        im.crop(SUNKEN_PILLAR_LAMP_BOX).save(os.path.join(d, 'frame_%02d.png' % i))
+        made += 1
+    log('  sunken pillar lamp: %d' % made)
     return made
 
 
@@ -4276,7 +4633,11 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             export_stage_bg(rom, os.path.join(base, 'maps', 'stage_bg'), log=log)
             export_stage_maps(rom, os.path.join(base, 'maps', 'stage_maps'), log=log)
             export_stage_anims(rom, os.path.join(base, 'maps', 'stage_anim'), log=log)
-            export_stage_parallax(rom, os.path.join(base, 'maps', 'stage_bg'), log=log)
+            export_stage_parallax(rom, os.path.join(base, 'maps', 'stage_bg'),
+                                  os.path.join(base, 'maps', 'stage_anim'), log=log)
+            export_scroll_bg_anims(rom, os.path.join(base, 'maps', 'stage_anim'), log=log)
+            export_pal_bg_anims(rom, os.path.join(base, 'maps', 'stage_anim'), log=log)
+            export_sunken_pillar_lamp(rom, os.path.join(base, 'maps', 'stage_anim'), log=log)
             export_fonts(rom, os.path.join(base, 'menu', 'font'), log=log)
             export_zero3d(rom, os.path.join(base, 'menu', 'zero3d'), log=log)
             export_msgboxes(rom, os.path.join(base, 'menu'), default_pal,
