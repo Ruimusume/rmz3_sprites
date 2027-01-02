@@ -3034,10 +3034,10 @@ STAGE_PARA_DRAW = set()
 # 同一批 chunk id 落到目标位置后要用目标 chunk 的 tileset pair 上色（直接贴渲染后的像素会把 pair 搞错）。
 # 改为：先铺 metatile tilemap → 做 Shift → 再按 metatile 所在 chunk 的 pair 渲染；其它层（视差/特效 chunkmap）不画进全图。
 STAGE_TILEMAP_RENDER = {'missile_factory'}
-# 这些 stage 不拼成一张图，按游戏的三层（terrain / layer1 / layer2 的 chunkmap）各自输出一张：
+# 这些 stage 不拼成一张图：地形层（layer0）出 stage_maps/<NN>_<stage>.png，
+# layer1/layer2 的 chunkmap 当静态前景/背景出 stage_bg/<stage>_L1.png / _L2.png（bbox 裁好，同其他 stage 的 _L1/_L2）：
 #   missile_factory：layer1/layer2 在游戏里是视差层（Layer2/3/4/5/7/10 各自改 scroll / 栅格），
 #   与地形 1:1 拼在一起会错位（如右上残骸房 7D/7E 的背景和 4E/4F 前景），所以分开出。
-#   文件名：<NN>_<stage>_terrain.png / _layer1.png / _layer2.png
 STAGE_SPLIT_LAYERS = {'missile_factory'}
 # 被 ShiftTiles 当「模板」存的区块：这些 chunk 的 id 本来是给目标位置的 tileset 画的（Init 会把它们复制下去，
 # 原地永远不会被镜头看到），按原地 tilesetOffset pair 渲染会得到别的 tileset 的乱码图块。
@@ -3492,7 +3492,47 @@ def _stage_terrain_tilemap(rom, tiles_addr, chunks_addr, nmeta, gfx, to, tshift,
     return Image.fromarray(rgba, 'RGBA')
 
 
-def export_stage_maps(rom, out_dir, log=print, only=None):
+def _layer_pieces(im, cell=32):
+    """把一层里互不相连的内容块切开（按 cell px 网格做 8 邻域连通），返回每块的 bbox 裁图列表（从上到下、从左到右）。"""
+    a = np.array(im.getchannel('A')) > 0
+    H, W = a.shape
+    ch, cw = (H + cell - 1) // cell, (W + cell - 1) // cell
+    grid = np.zeros((ch, cw), dtype=bool)
+    for gy in range(ch):
+        for gx in range(cw):
+            if a[gy * cell:(gy + 1) * cell, gx * cell:(gx + 1) * cell].any():
+                grid[gy, gx] = True
+    seen = np.zeros_like(grid)
+    res = []
+    for sy in range(ch):
+        for sx in range(cw):
+            if not grid[sy, sx] or seen[sy, sx]:
+                continue
+            stack = [(sy, sx)]
+            seen[sy, sx] = True
+            cells = []
+            while stack:
+                cy, cx = stack.pop()
+                cells.append((cy, cx))
+                for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    ny, nx = cy + dy, cx + dx
+                    if 0 <= ny < ch and 0 <= nx < cw and grid[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+            ys = [c[0] for c in cells]
+            xs = [c[1] for c in cells]
+            y0, y1 = min(ys) * cell, min(H, (max(ys) + 1) * cell)
+            x0, x1 = min(xs) * cell, min(W, (max(xs) + 1) * cell)
+            yy, xx = np.nonzero(a[y0:y1, x0:x1])
+            if len(yy) == 0:
+                continue
+            bb = (x0 + int(xx.min()), y0 + int(yy.min()), x0 + int(xx.max()) + 1, y0 + int(yy.max()) + 1)
+            res.append((bb, im.crop(bb)))
+    res.sort(key=lambda t: (t[0][1] // 160, t[0][0]))
+    return [p for _, p in res]
+
+
+def export_stage_maps(rom, out_dir, log=print, only=None, bg_dir=None):
     """关卡全图：把 terrain（ChunkMap1）、layer1（ChunkMap2）、layer2（ChunkMap3）三层
     chunk map 按游戏的 BG 优先级合成到同一张图（画顺序：prio 从大到小，同 prio 时 BG 号大的在后）。
     画布尺寸 = terrain 的 w×h，层尺寸不足时锚到左上角，超出时裁掉。
@@ -3626,9 +3666,14 @@ def export_stage_maps(rom, out_dir, log=print, only=None):
             layers.sort(key=lambda t: (t[0], t[1]), reverse=True)
             if name in STAGE_SPLIT_LAYERS:
                 for pr, li, im in layers:
-                    fn = '%02d_%s_%s.png' % (sid, name, ('terrain', 'layer1', 'layer2')[li])
-                    im.save(os.path.join(out_dir, fn))
-                    made += 1
+                    if li == 0:
+                        im.save(os.path.join(out_dir, '%02d_%s.png' % (sid, name)))
+                        made += 1
+                    elif bg_dir:
+                        # 其它层：按连通块切开，一块一个文件（<stage>_L<层>_<序号>.png）
+                        for i, piece in enumerate(_layer_pieces(im), 1):
+                            piece.save(os.path.join(bg_dir, '%s_L%d_%d.png' % (name, li, i)))
+                            made += 1
                 part_out.append(None)
                 continue
             out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
@@ -3670,8 +3715,14 @@ def export_stage_maps(rom, out_dir, log=print, only=None):
 #   TXT256x512（上下拼，256×512）：ocean 45+46 / 43+44 / 57+56；ice_base 63+64；
 #     sunken_library 67+68 / 69+70；giant_elevator 96+95 / 91+93
 #   TXT512x256（左右拼，512×h）：missile_factory 81+82；resistance_base 58+59
-BG_STACK_V = [(45, 46), (43, 44), (57, 56), (63, 64), (67, 68), (69, 70), (96, 95), (91, 93)]
+# 63+64（ice_base）、96+95（giant_elevator）的堆叠图已单独拆成 _L1/_L2 分块，不再输出
+BG_STACK_V = [(45, 46), (43, 44), (57, 56), (67, 68), (69, 70), (91, 93)]
 BG_STACK_H = [(81, 82), (58, 59)]
+# 视差层切块后不输出的块：(stage) -> {(层, 序号)}，序号同 _layer_pieces 排序（从上到下、从左到右）
+#   weil_labo 的大块背景/重复块不需要
+STAGE_PARA_PIECE_SKIP = {
+    'weil_labo': {(1, 1), (1, 2), (1, 3), (1, 5), (2, 1), (2, 2), (2, 3)},
+}
 # 47..54 是火山喷发 8 帧，已在 stage_anim/volcano_eruption 输出，stage_bg 不重复
 BG_SKIP = {47, 48, 49, 50, 51, 52, 53, 54}
 
@@ -3879,11 +3930,19 @@ def export_stage_parallax(rom, bg_dir, anim_dir, log=print):
                                     beh=beh, layer_idx=li, draw_set=ds, strict_fit=False)
             if im is None:
                 continue
-            bb = im.getchannel('A').getbbox()
-            if not bb:
+            pcs = _layer_pieces(im)
+            if not pcs:
                 continue
-            im.crop(bb).save(os.path.join(bg_dir, '%s_L%d.png' % (name, li)))
-            made += 1
+            if len(pcs) == 1:
+                pcs[0].save(os.path.join(bg_dir, '%s_L%d.png' % (name, li)))
+                made += 1
+            else:
+                skip = STAGE_PARA_PIECE_SKIP.get(name, ())
+                for i, piece in enumerate(pcs, 1):
+                    if (li, i) in skip:
+                        continue
+                    piece.save(os.path.join(bg_dir, '%s_L%d_%d.png' % (name, li, i)))
+                    made += 1
     log('  stage parallax: %d' % made)
     return made
 
@@ -4631,7 +4690,8 @@ def export_all(rom_path, out_dir, do_sheets=False, do_blocks=False, do_tables=Tr
             nmaps, covered = export_bg_maps(rom, os.path.join(base, 'menu'), log=log)
             export_bg_parts(rom, os.path.join(base, 'menu'), covered, default_pal, log=log)
             export_stage_bg(rom, os.path.join(base, 'maps', 'stage_bg'), log=log)
-            export_stage_maps(rom, os.path.join(base, 'maps', 'stage_maps'), log=log)
+            export_stage_maps(rom, os.path.join(base, 'maps', 'stage_maps'), log=log,
+                              bg_dir=os.path.join(base, 'maps', 'stage_bg'))
             export_stage_anims(rom, os.path.join(base, 'maps', 'stage_anim'), log=log)
             export_stage_parallax(rom, os.path.join(base, 'maps', 'stage_bg'),
                                   os.path.join(base, 'maps', 'stage_anim'), log=log)
